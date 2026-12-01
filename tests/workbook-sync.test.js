@@ -67,6 +67,20 @@ test('updating paid amounts preserves an unavailable prior balance and its basel
   assert.deepEqual(result.payments, payments);
 });
 
+test('activity term baselines capture local payments at sync time', () => {
+  const student = { id: 'one', name: 'Student Example' };
+  const db = { students: [student], payments: [], activities: [
+    { studentId: 'one', type: 'French', date: '2026-04-20', amount: 5 },
+    { studentId: 'one', type: 'French', date: '2026-05-01', amount: 8 },
+    { studentId: 'one', type: 'French', date: '2026-09-01', amount: 3 },
+  ] };
+  const row = { forenames: 'Student', surname: 'Example', french: { charge: 100, payments: [10, 20, 30], balance: 40 } };
+  const result = sync.apply(db, sync.preview([row], db.students), 2026, 'now');
+  assert.deepEqual(result.workbookSummaries.one.French.termBaseline, [5, 8, 3]);
+  assert.equal(result.workbookSummaries.one.French.baseline, 16);
+  assert.deepEqual(result.activities, db.activities);
+});
+
 test('review skips ambiguous matches and preserves local payment history', () => {
   const totals = { charge: 100, payments: [25, 30, 5], balance: 40 };
   const rows = [

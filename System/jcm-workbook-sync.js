@@ -9,6 +9,14 @@
   const activityTotal = (activities, studentId, type, year) => activities
     .filter((activity) => activity.studentId === studentId && activity.type === type && String(activity.date || '').slice(0, 4) === String(year))
     .reduce((sum, activity) => sum + Number(activity.amount || 0), 0);
+  const activityTermTotals = (activities, studentId, type, year) => [1, 2, 3].map((term) => activities
+    .filter((activity) => {
+      const date = String(activity.date || '');
+      const month = Number(date.slice(5, 7));
+      return activity.studentId === studentId && activity.type === type && date.slice(0, 4) === String(year)
+        && month >= 1 && month <= 12 && Math.ceil(month / 4) === term;
+    })
+    .reduce((sum, activity) => sum + Number(activity.amount || 0), 0));
 
   function preview(rows, students) {
     const sheetCounts = new Map();
@@ -66,13 +74,19 @@
         return result;
       };
       if (row.fees) next.fees = merge(old.fees, row.fees, termTotals(db.payments, student.id, year));
-      if (row.french) next.French = merge(old.French, row.french, activityTotal(db.activities || [], student.id, 'French', year));
-      if (row.swimming) next.Swimming = merge(old.Swimming, row.swimming, activityTotal(db.activities || [], student.id, 'Swimming', year));
+      if (row.french) {
+        next.French = merge(old.French, row.french, activityTotal(db.activities || [], student.id, 'French', year));
+        if (row.french.payments) next.French.termBaseline = activityTermTotals(db.activities || [], student.id, 'French', year);
+      }
+      if (row.swimming) {
+        next.Swimming = merge(old.Swimming, row.swimming, activityTotal(db.activities || [], student.id, 'Swimming', year));
+        if (row.swimming.payments) next.Swimming.termBaseline = activityTermTotals(db.activities || [], student.id, 'Swimming', year);
+      }
       if (row.fees || row.french || row.swimming) summaries[student.id] = next;
     });
     return { ...db, workbookSummaries: summaries };
   }
-  const api = { preview, apply, termTotals, activityTotal };
+  const api = { preview, apply, termTotals, activityTotal, activityTermTotals };
   if (typeof module !== 'undefined') module.exports = api;
   else root.JCMWorkbookSync = api;
 })(typeof window !== 'undefined' ? window : globalThis);

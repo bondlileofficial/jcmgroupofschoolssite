@@ -93,7 +93,7 @@ test('activities show workbook owing and later payment changes independently', (
   assert.ok(start >= 0 && end > start);
   const student = { id: 'one', name: 'Student Example', grade: 'Grade 1' };
   const db = { activities: [{ studentId: 'one', type: 'French', date: '2026-03-01', amount: 5, fee: 100 }], workbookSummaries: {
-    one: { year: 2026, French: { charge: 100, payments: [10, 0, 0], baseline: 0, balance: 55, balanceBaseline: 0 } },
+    one: { year: 2026, French: { charge: 100, payments: [10, 0, 0], baseline: 0, termBaseline: [0, 0, 0], balance: 55, balanceBaseline: 0 } },
   } };
   const context = {
     h: (type, props, ...children) => ({ type, props: props || {}, children }),
@@ -115,6 +115,39 @@ test('activities show workbook owing and later payment changes independently', (
     return null;
   };
   const row = find(context.Activities());
-  assert.equal(row.children[2].children[0], '$15');
-  assert.equal(row.children[3].children[0], '$50');
+  const cells = row.children.flat();
+  assert.deepEqual(cells.slice(2, 8).map((cell) => cell.children[0]), ['$100', '$15', '$0', '$0', '$15', '$50']);
+  delete db.workbookSummaries.one.French.termBaseline;
+  const legacyCells = find(context.Activities()).children.flat();
+  assert.deepEqual(legacyCells.slice(3, 6).map((cell) => cell.children[0]), ['Sync needed', 'Sync needed', 'Sync needed']);
+});
+
+test('fee table displays charge, three term amounts, total paid and workbook balance', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
+  const start = html.indexOf('  function FeesPanel() {');
+  const end = html.indexOf('  var PAGES', start);
+  assert.ok(start >= 0 && end > start);
+  const student = { id: 'one', name: 'Student Example', grade: 'Grade 1', status: 'Active' };
+  const db = { students: [student], payments: [] };
+  const context = {
+    React: { Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }) },
+    useState4: (v) => [v, () => {}], useApp: () => ({ db, d: { due: () => 300, paid: { one: 60 }, balance: () => 55, sheetPaid: (_, term) => [25, 30, 5][term - 1] }, set: () => {}, campus: 'all' }),
+    window: { __jcmSession: { role: 'Teacher' } }, YEAR: 2026, TERM: 1, CAMPUSES: [],
+    PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton', CollectForm: 'CollectForm', Field: 'Field', Empty: 'Empty',
+    money: (n) => `$${n}`,
+  };
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const find = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'tr' && String(node.props.className || '').includes('fee-learner-row')) return node;
+    for (const child of (node.children || []).flat(Infinity)) {
+      const result = find(child);
+      if (result) return result;
+    }
+    return null;
+  };
+  const row = find(context.FeesPanel());
+  const cells = row.children.flat();
+  assert.deepEqual(cells.slice(4, 10).map((cell) => cell.children[0]), ['$300', '$25', '$30', '$5', '$60', '$55']);
 });

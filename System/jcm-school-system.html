@@ -2755,18 +2755,26 @@ Amount: ${money(p.amount)}`;
           h(Field, { label: "Amount paid" }, h("input", { className: "input", type: "number", value: f.amount, onChange: (event) => setF({ ...f, amount: event.target.value }) })),
           h(Field, { label: "Date" }, h("input", { className: "input", type: "date", value: f.date, onChange: (event) => setF({ ...f, date: event.target.value }) })),
           h("button", { className: "btn", onClick: add }, "Record payment"))),
-      h("section", { className: "card flush" }, h("div", { className: "card-h pad" }, h("h2", null, "Learner activity balances")),
+      h("section", { className: "card flush" }, h("div", { className: "card-h pad" }, h("div", null, h("h2", null, "Learner activity balances"), h("p", { className: "muted-s" }, "Term payments use the current year. Older synced term figures may require another workbook sync before later local payments can be allocated to terms."))),
         h("div", { className: "tbl-wrap" }, h("table", { className: "tbl" },
-          h("thead", null, h("tr", null, ["Learner", "Category", "Paid", "Balance", "Last paid"].map((label) => h("th", { key: label }, label)))),
+          h("thead", null, h("tr", null, ["Learner", "Category", "Supposed to pay", "Term 1 paid", "Term 2 paid", "Term 3 paid", "Total paid", "Total balance", "Last paid"].map((label) => h("th", { key: label }, label)))),
           h("tbody", null, ["French", "Swimming"].flatMap((type) => d.students.map((student) => {
             const payments = rows.filter((entry) => entry.studentId === student.id && entry.type === type);
             const snapshot = db.workbookSummaries?.[student.id]?.year === YEAR ? db.workbookSummaries[student.id][type] : null;
             const localTotal = payments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
             const yearTotal = window.JCMWorkbookSync.activityTotal(rows, student.id, type, YEAR);
             const total = snapshot?.payments ? snapshot.payments.reduce((sum, value) => sum + value, 0) + yearTotal - snapshot.baseline : localTotal;
+            const localTerms = window.JCMWorkbookSync.activityTermTotals(rows, student.id, type, YEAR);
+            const terms = snapshot?.payments ? snapshot.termBaseline
+              ? snapshot.payments.map((value, index) => value + localTerms[index] - snapshot.termBaseline[index])
+              : null
+              : localTerms;
+            const charge = snapshot?.charge ?? payments[0]?.fee;
             const balance = snapshot?.balance != null ? snapshot.balance - (yearTotal - (snapshot.balanceBaseline ?? snapshot.baseline ?? yearTotal)) : (payments[0]?.fee ?? 0) - localTotal;
             const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
             return h("tr", { key: type + student.id }, h("td", null, student.name, h("small", { className: "sub" }, student.grade)), h("td", null, type),
+              h("td", null, charge == null ? "—" : money(charge)),
+              [0, 1, 2].map((index) => h("td", { key: index }, terms ? money(terms[index]) : "Sync needed")),
               h("td", null, money(total)), h("td", null, money(snapshot?.balance != null ? balance : Math.max(0, balance))), h("td", null, last ? fmtDate(last.date) : "—"));
           })))))));
   }
@@ -2971,8 +2979,9 @@ Amount: ${money(p.amount)}`;
       return matchesCampus && matchesName && matchesGrade;
     });
     const currentRows = allRows.filter((s) => s.status === "Active");
-    const currentPaid = (s) => d.sheetPaid(s, currentTerm) ?? sum(paymentsFor(s, currentTerm));
-    const lastPaid = (s) => currentTerm > 1 ? (d.sheetPaid(s, currentTerm - 1) ?? sum(paymentsFor(s, currentTerm - 1))) : 0;
+    const paidForTerm = (s, selectedTerm) => d.sheetPaid(s, selectedTerm) ?? sum(paymentsFor(s, selectedTerm).filter((p) => Number(p.year) === YEAR));
+    const currentPaid = (s) => paidForTerm(s, currentTerm);
+    const lastPaid = (s) => currentTerm > 1 ? paidForTerm(s, currentTerm - 1) : 0;
     const totalPaid = (s) => d.paid[s.id] || 0;
     const currentDue = currentRows.reduce((total, s) => total + termFee(s), 0);
     const currentTotalPaid = currentRows.reduce((total, s) => total + currentPaid(s), 0);
@@ -3005,17 +3014,17 @@ Amount: ${money(p.amount)}`;
         React.createElement(Field, { label: "Grade" }, React.createElement("select", { className: "select", value: gradeFilter, onChange: (e) => setGradeFilter(e.target.value) }, React.createElement("option", { value: "all" }, "All grades"), grades.map((g) => React.createElement("option", { key: g, value: g }, g))))
       )),
       React.createElement("section", { className: "card flush fee-panel" }, React.createElement("div", { className: "card-h pad" }, React.createElement("div", null, React.createElement("h2", null, "Learner fee details"), React.createElement("p", { className: "muted-s" }, "Edit learner information and every recorded payment. Changes sync to Supabase."))), currentRows.length ? React.createElement("div", { className: "tbl-wrap" }, React.createElement("table", { className: "tbl compact fee-table" },
-        React.createElement("thead", null, React.createElement("tr", null, ["Learner", "Class", "Gender", "Last term balance", "Supposed to pay", "Paid this term", "Total balance", "Payment dates and amounts", "Actions"].map((label) => React.createElement("th", { key: label }, label)))),
+        React.createElement("thead", null, React.createElement("tr", null, ["Learner", "Class", "Gender", "Last term balance", "Supposed to pay", "Term 1 paid", "Term 2 paid", "Term 3 paid", "Total paid", "Total balance", "Payment dates and amounts", "Actions"].map((label) => React.createElement("th", { key: label }, label)))),
         React.createElement("tbody", null, currentRows.map((s, index) => {
           const rows = paymentsFor(s, currentTerm);
           const last = currentTerm > 1 ? Math.max(0, termFee(s) - lastPaid(s)) : 0;
           const draft = editingId === s.id ? studentDraft : null;
           return React.createElement(React.Fragment, { key: s.id }, React.createElement("tr", { className: "fee-learner-row " + (index % 2 ? "fee-band-navy" : "fee-band-grey") },
             React.createElement("td", null, React.createElement("b", null, s.name), React.createElement("small", { className: "sub" }, s.id)),
-            React.createElement("td", null, s.grade), React.createElement("td", null, s.gender || "—"), React.createElement("td", { className: "num" }, currentTerm > 1 ? money(last) : "—"), React.createElement("td", { className: "num" }, money(termFee(s))), React.createElement("td", { className: "num" }, money(currentPaid(s))), React.createElement("td", { className: "num" }, money(Math.max(0, d.balance(s)))),
+            React.createElement("td", null, s.grade), React.createElement("td", null, s.gender || "—"), React.createElement("td", { className: "num" }, currentTerm > 1 ? money(last) : "—"), React.createElement("td", { className: "num" }, money(d.due(s))), [1, 2, 3].map((termNumber) => React.createElement("td", { className: "num", key: termNumber }, money(paidForTerm(s, termNumber)))), React.createElement("td", { className: "num" }, money(totalPaid(s))), React.createElement("td", { className: "num" }, money(d.balance(s))),
             React.createElement("td", { className: "fee-payments" }, rows.length ? rows.map((p) => { const pd = paymentDraft[p.id] || p; return React.createElement("div", { className: "fee-payment-row", key: p.id }, React.createElement("span", { className: "mono" }, p.id), isAdmin ? input(pd.date, (e) => changePayment(p, "date", e.target.value), "date") : React.createElement("span", null, fmtDate(p.date)), isAdmin ? input(pd.amount, (e) => changePayment(p, "amount", e.target.value), "number") : React.createElement("b", null, money(p.amount)), React.createElement("small", null, `Term ${p.term} · ${p.method || "—"}`), isAdmin && paymentDraft[p.id] ? React.createElement("button", { className: "btn sm", onClick: () => savePayment(p) }, "Save") : null); }) : React.createElement("span", { className: "muted-s" }, "No payments recorded")),
             React.createElement("td", null, isAdmin ? React.createElement("button", { className: "btn sm ghost", onClick: () => startEdit(s) }, "Edit details") : "—")),
-            draft && React.createElement("tr", { className: "fee-editor-row" }, React.createElement("td", { colSpan: 9 }, React.createElement("div", { className: "fee-editor" }, React.createElement(Field, { label: "Full name" }, React.createElement("input", { className: "input", value: draft.name, onChange: (e) => setStudentDraft({ ...draft, name: e.target.value }) })), React.createElement(Field, { label: "Class" }, React.createElement("select", { className: "select", value: draft.grade, onChange: (e) => setStudentDraft({ ...draft, grade: e.target.value }) }, grades.map((g) => React.createElement("option", { key: g }, g)))), React.createElement(Field, { label: "Gender" }, React.createElement("select", { className: "select", value: draft.gender, onChange: (e) => setStudentDraft({ ...draft, gender: e.target.value }) }, ["Male", "Female"].map((g) => React.createElement("option", { key: g }, g)))), React.createElement("div", { className: "fee-editor-actions" }, React.createElement("button", { className: "btn", onClick: saveStudent }, "Save details"), React.createElement("button", { className: "btn ghost", onClick: () => { setEditingId(null); setStudentDraft(null); } }, "Cancel"))))));
+            draft && React.createElement("tr", { className: "fee-editor-row" }, React.createElement("td", { colSpan: 12 }, React.createElement("div", { className: "fee-editor" }, React.createElement(Field, { label: "Full name" }, React.createElement("input", { className: "input", value: draft.name, onChange: (e) => setStudentDraft({ ...draft, name: e.target.value }) })), React.createElement(Field, { label: "Class" }, React.createElement("select", { className: "select", value: draft.grade, onChange: (e) => setStudentDraft({ ...draft, grade: e.target.value }) }, grades.map((g) => React.createElement("option", { key: g }, g)))), React.createElement(Field, { label: "Gender" }, React.createElement("select", { className: "select", value: draft.gender, onChange: (e) => setStudentDraft({ ...draft, gender: e.target.value }) }, ["Male", "Female"].map((g) => React.createElement("option", { key: g }, g)))), React.createElement("div", { className: "fee-editor-actions" }, React.createElement("button", { className: "btn", onClick: saveStudent }, "Save details"), React.createElement("button", { className: "btn ghost", onClick: () => { setEditingId(null); setStudentDraft(null); } }, "Cancel"))))));
         }))
       )) : React.createElement(Empty, { title: "No learners match these filters" }))
     );
