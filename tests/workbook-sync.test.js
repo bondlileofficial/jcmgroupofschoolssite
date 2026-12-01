@@ -53,6 +53,32 @@ test('workbook parser validates balances, cached formulas and cross-row activity
   assert.deepEqual(rows[2].fees, { charge: 100, payments: null, balance: null });
 });
 
+test('uncached owing formulas are calculated only for recognized same-row formulas', async () => {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await fixture());
+  const sheet = workbook.getWorksheet('2026 Fees');
+  const row = sheet.getRow(2);
+  row.getCell(18).value = { formula: 'IF(C2="Term 1",24,8)', result: 24 };
+  row.getCell(10).value = { formula: 'F2-(SUM(G2:I2))' };
+  row.getCell(16).value = { formula: 'IF(L2="","",L2-SUM(M2:O2))' };
+  row.getCell(22).value = { formula: 'IF(R2="","",R2-SUM(S2:U2))' };
+  row.getCell(24).value = { formula: 'J2' };
+  row.getCell(25).value = { formula: 'P2' };
+  row.getCell(26).value = { formula: 'V2' };
+  const rows = await parseWorkbook(Buffer.from(await workbook.xlsx.writeBuffer()));
+  assert.deepEqual(rows[0].fees, { charge: 100, payments: [25, 30, 5], balance: 40, balanceCalculated: true });
+  assert.deepEqual(rows[0].french, { charge: 20, payments: [10, 0, 0], balance: 10, balanceCalculated: true });
+  assert.deepEqual(rows[0].swimming, { charge: 24, payments: [4, 0, 0], balance: 20, balanceCalculated: true });
+  assert.match(sync.preview(rows, [{ name: 'Student Example' }])[0].warnings.join('; '), /calculated from workbook formula/);
+  row.getCell(24).value = { formula: 'J3' };
+  row.getCell(16).value = { formula: 'L2-SUM(M3:O3)' };
+  row.getCell(18).value = { formula: 'IF(C6="Term 1",24,8)', result: 24 };
+  const unsafe = await parseWorkbook(Buffer.from(await workbook.xlsx.writeBuffer()));
+  assert.equal(unsafe[0].fees.balance, null);
+  assert.equal(unsafe[0].french.balance, null);
+  assert.equal(unsafe[0].swimming.balance, null);
+});
+
 test('updating paid amounts preserves an unavailable prior balance and its baseline', () => {
   const student = { id: 'one', name: 'Student Example' };
   const payments = [{ studentId: 'one', year: 2026, term: 1, amount: 10 }];

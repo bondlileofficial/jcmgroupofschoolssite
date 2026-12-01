@@ -2689,7 +2689,7 @@ Amount: ${money(p.amount)}`;
           h("button", { className: "btn ghost", onClick: () => { setReview(null); setError(""); } }, "Cancel"),
           h("button", { className: "btn", disabled: !items.some((item) => item.student && (item.row.fees || item.row.french || item.row.swimming)), onClick: apply }, "Apply reviewed totals"))
       },
-      h("p", { className: "p-s" }, "Review each learner and the proposed totals below. Payment history is preserved. Duplicate or unmatched names and unavailable or suspicious values are skipped; previous values for skipped fields remain unchanged. If no workbook balance was previously saved, the dashboard continues to show its local balance."),
+      h("p", { className: "p-s" }, "Review each learner and the proposed totals below. Payment history is preserved. Duplicate or unmatched names and unavailable or suspicious values are skipped; previous values for skipped fields remain unchanged. If a balance formula has no saved result, supported workbook formulas are calculated and flagged for review. If no workbook balance was previously saved, the dashboard continues to show its local balance."),
       error && h("p", { className: "err", role: "alert" }, error),
       h("div", { className: "tbl-wrap" }, h("table", { className: "tbl compact" },
         h("thead", null, h("tr", null, ["Workbook learner", "Dashboard match", "Fees balance", "French balance", "Swimming balance", "Review"].map((label) => h("th", { key: label }, label)))),

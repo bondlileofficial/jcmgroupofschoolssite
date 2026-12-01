@@ -44,6 +44,7 @@
           if (values.charge === null) warnings.push(`${label} charge unavailable or suspicious`);
           if (values.payments === null) warnings.push(`${label} paid totals unavailable`);
           if (values.balance === null) warnings.push(`${label} owing unavailable or suspicious`);
+          if (values.balanceCalculated) warnings.push(`${label} owing calculated from workbook formula`);
         }
       });
       return { row, student: reason ? null : matches[0], reason, warnings };

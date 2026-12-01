@@ -16,6 +16,8 @@ Administrators can use **Sync workbook** on School Fees or Co-curricular Activit
 
 The learner tables show the charge from F, L or R, each term's paid amount, the total paid and the balance. Activity payments recorded locally are assigned to a term by date (January-April, May-August, September-December). Older activity snapshots may need another sync before local changes can be shown by term.
 
+If an owing cell has no cached result, the sync calculates it only when X/Y/Z references the same-row J/P/V cell and that cell matches the expected same-row charge-minus-term-payments formula. These calculated values are flagged during review; unrecognized formulas, unavailable inputs and suspicious cross-row charges remain skipped.
+
 Reviewed totals are saved to the shared Supabase state without deleting or inventing payment transactions. Existing dashboard transactions remain in the ledger; changes to local payments after a sync adjust the imported totals. A later sync uses the workbook's totals as the new baseline. The workbook tab is for 2026 only; syncing is blocked when the dashboard year differs.
 
 For private access, enable Google Drive API, grant the service account Viewer access to the workbook, and set `GOOGLE_SERVICE_ACCOUNT_JSON` as a private Netlify Production Functions environment variable. Do not commit the key or expose it in browser code. The function verifies the user's Supabase session and trusted administrator role before fetching the workbook.

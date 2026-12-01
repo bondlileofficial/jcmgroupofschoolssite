@@ -33,8 +33,26 @@ function totals(row, chargeColumn, paymentStart, balanceColumn) {
   const charge = suspiciousCharge ? null : number(chargeCell);
   const terms = [0, 1, 2].map((offset) => number(row.getCell(paymentStart + offset), true));
   const payments = terms.includes(null) ? null : terms;
-  const balance = suspiciousCharge ? null : number(row.getCell(balanceColumn));
-  return charge === null && payments === null && balance === null ? null : { charge, payments, balance };
+  let balance = suspiciousCharge ? null : number(row.getCell(balanceColumn));
+  let balanceCalculated = false;
+  if (balance === null && !suspiciousCharge && charge !== null && payments) {
+    const normalizeFormula = (cell) => (cell.formula || '').toUpperCase().replace(/[\s$]/g, '');
+    const rowNumber = row.number;
+    const specs = {
+      24: { source: 10, expected: `F${rowNumber}-(SUM(G${rowNumber}:I${rowNumber}))`, reference: `J${rowNumber}` },
+      25: { source: 16, expected: `IF(L${rowNumber}="","",L${rowNumber}-SUM(M${rowNumber}:O${rowNumber}))`, reference: `P${rowNumber}` },
+      26: { source: 22, expected: `IF(R${rowNumber}="","",R${rowNumber}-SUM(S${rowNumber}:U${rowNumber}))`, reference: `V${rowNumber}` },
+    };
+    const spec = specs[balanceColumn];
+    if (spec && normalizeFormula(row.getCell(balanceColumn)) === spec.reference
+        && normalizeFormula(row.getCell(spec.source)) === spec.expected) {
+      balance = Math.round((charge - payments.reduce((sum, value) => sum + value, 0)) * 100) / 100;
+      balanceCalculated = true;
+    }
+  }
+  return charge === null && payments === null && balance === null ? null : {
+    charge, payments, balance, ...(balanceCalculated ? { balanceCalculated: true } : {}),
+  };
 }
 
 async function parseWorkbook(buffer) {
