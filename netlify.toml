@@ -1,6 +1,6 @@
 [build]
   publish = "."
-  functions = "netlify/functions"
+  functions = "netlify/modern-functions"
 
 [build.environment]
   SECRETS_SCAN_OMIT_PATHS = "netlify/functions/supabase-config.js,System/jcm-school-system.html"

@@ -17,3 +17,5 @@ Administrators can use **Sync workbook** on School Fees or Co-curricular Activit
 Reviewed totals are saved to the shared Supabase state without deleting or inventing payment transactions. Existing dashboard transactions remain in the ledger; changes to local payments after a sync adjust the imported totals. A later sync uses the workbook's totals as the new baseline. The workbook tab is for 2026 only; syncing is blocked when the dashboard year differs.
 
 For private access, enable Google Drive API, grant the service account Viewer access to the workbook, and set `GOOGLE_SERVICE_ACCOUNT_JSON` as a private Netlify Production Functions environment variable. Do not commit the key or expose it in browser code. The function verifies the user's Supabase session and trusted administrator role before fetching the workbook.
+
+Netlify deploys the current-runtime entry points in `netlify/modern-functions`; their shared adapters invoke the existing handlers in `netlify/functions`. This avoids the legacy Lambda compatibility-mode environment-variable limit while preserving the existing endpoint URLs.
