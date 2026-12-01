@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap">
 <script src="jcm-db.js"></script>
 <script src="jcm-primary-fees.js"></script>
+<script src="jcm-workbook-sync.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   window.jcmShowSyncNotice = (message, state = 'error') => {
@@ -1223,12 +1224,27 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     db.payments.forEach((p) => {
       if (p.year === YEAR) paid[p.studentId] = (paid[p.studentId] || 0) + p.amount;
     });
+    const sheetFees = (s) => db.workbookSummaries?.[s.id]?.year === YEAR ? db.workbookSummaries[s.id].fees : null;
+    const sheetPaid = (s, term) => {
+      const sheet = sheetFees(s);
+      if (!sheet) return null;
+      const local = window.JCMWorkbookSync.termTotals(db.payments, s.id, YEAR);
+      return sheet.payments[term - 1] + local[term - 1] - sheet.baseline[term - 1];
+    };
+    db.students.forEach((s) => {
+      if (sheetFees(s)) paid[s.id] = [1, 2, 3].reduce((sum, term) => sum + sheetPaid(s, term), 0);
+    });
     const due = (s) => {
+      const sheet = sheetFees(s);
+      if (sheet) return sheet.charge;
       const base = typeof s.feeDue === "number" ? s.feeDue : (s.grade && s.grade.startsWith("E.C.D") ? (s.eating ? 250 : 140) : 250) * TERM;
       const scholarship = Math.max(0, Math.min(100, Number(s.scholarshipPercent || 0)));
       return base * (1 - scholarship / 100);
     };
-    const balance = (s) => due(s) - (paid[s.id] || 0);
+    const balance = (s) => {
+      const sheet = sheetFees(s);
+      return sheet ? sheet.charge - [1, 2, 3].reduce((sum, term) => sum + sheetPaid(s, term), 0) : due(s) - (paid[s.id] || 0);
+    };
     const owing = active.filter((s) => balance(s) > 0);
     const payments = db.payments.filter((p) => sById[p.studentId] && students.some((s) => s.id === p.studentId));
     const expenses = db.expenses.filter((e) => inC(e.campus));
@@ -1266,7 +1282,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     };
     const studentLabel = (id) => sById[id] ? sById[id].name : "Removed student";
     const onLeaveToday = new Set(db.leaves.filter((l) => l.status === "Approved" && l.from <= TODAY && l.to >= TODAY).map((l) => l.staffId));
-    return { campus, inC, sById, students, active, paid, due, balance, owing, payments, expenses, apps, staff, staffById, dayStats, latest, trend, monthly, studentLabel, onLeaveToday, attDates };
+    return { campus, inC, sById, students, active, paid, due, balance, sheetPaid, owing, payments, expenses, apps, staff, staffById, dayStats, latest, trend, monthly, studentLabel, onLeaveToday, attDates };
   }
   var csvEscape = (v) => {
     const s = String(v != null ? v : "");
@@ -2617,7 +2633,90 @@ Amount: ${money(p.amount)}`;
             h("td", { className: "r num", "data-label": "Amount" }, money(row.amount)),
             h("td", { className: "r num", "data-label": "Total for all classes" }, money(eventTotal(row)))))))) : h(Empty, { title: "No fundraising recorded" }))));
   }
-  function Activities() {
+  function WorkbookSyncButton() {
+    const { db, d, set, toast } = useApp();
+    const [loading, setLoading] = useState4(false);
+    const [review, setReview] = useState4(null);
+    const [error, setError] = useState4("");
+    const signature = (state) => JSON.stringify([state.students, state.payments, state.activities, state.workbookSummaries]);
+    const load = async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const status = await window.jcmSupabaseReady;
+        if (!status?.enabled || !status.hydrated) throw new Error("Connect to the shared database before syncing.");
+        const { data, error: sessionError } = await status.client.auth.getSession();
+        if (sessionError) throw sessionError;
+        const accessToken = data?.session?.access_token;
+        if (!accessToken) throw new Error("Your session has expired. Sign in again.");
+        const response = await fetch("/.netlify/functions/workbook-sync", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Workbook sync failed (${response.status}).`);
+        if (!Array.isArray(result.rows) || result.year !== YEAR) throw new Error(`The workbook is for ${result.year}; the dashboard is for ${YEAR}.`);
+        setReview({ year: result.year, items: window.JCMWorkbookSync.preview(result.rows, db.students), signature: signature(db) });
+      } catch (failure) {
+        setError(failure.message || "Workbook sync failed.");
+      } finally {
+        setLoading(false);
+      }
+    };
+    const apply = () => {
+      if (review.signature !== signature(db)) {
+        setError("Dashboard records changed during review. Close this review and sync again.");
+        return;
+      }
+      const applicable = review.items.filter((item) => item.student && (item.row.fees || item.row.french || item.row.swimming));
+      set((previous) => window.JCMWorkbookSync.apply(previous, applicable, review.year, new Date().toISOString()));
+      setReview(null);
+      toast(`Applied workbook totals for ${applicable.length} learners.`);
+    };
+    const items = review?.items || [];
+    return h(React.Fragment, null,
+      h("button", { className: "btn ghost", disabled: loading, onClick: load }, loading ? "Loading workbook..." : "Sync workbook"),
+      error && h("p", { className: "err", role: "alert" }, error),
+      review && h(Modal, {
+        title: `Review workbook changes (${review.year})`, wide: true, onClose: () => { setReview(null); setError(""); },
+        footer: h(React.Fragment, null,
+          h("button", { className: "btn ghost", onClick: () => { setReview(null); setError(""); } }, "Cancel"),
+          h("button", { className: "btn", disabled: !items.some((item) => item.student && (item.row.fees || item.row.french || item.row.swimming)), onClick: apply }, "Apply reviewed totals"))
+      },
+      h("p", { className: "p-s" }, "Review each learner and the proposed totals below. Payment history is preserved. Duplicate or unmatched names and missing or inconsistent totals are skipped; previously synced totals for skipped entries remain unchanged."),
+      error && h("p", { className: "err", role: "alert" }, error),
+      h("div", { className: "tbl-wrap" }, h("table", { className: "tbl compact" },
+        h("thead", null, h("tr", null, ["Workbook learner", "Dashboard match", "Fees balance", "French balance", "Swimming balance", "Review"].map((label) => h("th", { key: label }, label)))),
+        h("tbody", null, items.map((item) => {
+          const current = item.student && db.workbookSummaries?.[item.student.id]?.year === review.year ? db.workbookSummaries[item.student.id] : null;
+          const feeCurrent = item.student ? {
+            charge: d.due(item.student),
+            payments: [1, 2, 3].map((term) => d.sheetPaid(item.student, term) ?? window.JCMWorkbookSync.termTotals(db.payments, item.student.id, review.year)[term - 1]),
+            balance: d.balance(item.student)
+          } : null;
+          const activityCurrent = (type) => {
+            if (!item.student) return null;
+            const local = (db.activities || []).filter((entry) => entry.studentId === item.student.id && entry.type === type);
+            const existing = current?.[type];
+            const delta = window.JCMWorkbookSync.activityTotal(local, item.student.id, type, review.year) - (existing?.baseline || 0);
+            const paid = existing ? existing.payments.reduce((sum, value) => sum + value, 0) + delta : local.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+            const charge = existing?.charge ?? local[0]?.fee ?? 0;
+            return { charge, balance: charge - paid };
+          };
+          const exact = (value) => `$${Number(value).toFixed(2)}`;
+          const format = (values) => `charge ${exact(values.charge)}, paid ${exact(values.payments ? values.payments.reduce((sum, value) => sum + value, 0) : values.charge - values.balance)}, balance ${exact(values.balance)}${values.payments ? ` (terms ${values.payments.map(exact).join(", ")})` : ""}`;
+          const change = (proposed, existing) => proposed && existing ? `${format(existing)} → ${format(proposed)}` : "Skipped";
+          return h("tr", { key: item.row.row },
+            h("td", null, `${item.row.forenames} ${item.row.surname}`, h("small", { className: "sub" }, `${item.row.grade} · row ${item.row.row}`)),
+            h("td", null, item.student ? `${item.student.name} · ${item.student.grade}` : "No match"),
+            h("td", null, change(item.row.fees, feeCurrent)),
+            h("td", null, change(item.row.french, activityCurrent("French"))),
+            h("td", null, change(item.row.swimming, activityCurrent("Swimming"))),
+            h("td", null, [item.reason, ...item.warnings].filter(Boolean).join("; ") || "Ready"));
+        })))))
+    );
+  }
+  function ActivitiesLegacy() {
     const { db, d, set, toast } = useApp();
     const admin = window.__jcmSession?.role === "Admin";
     const [f, setF] = useState4({ type: "French", studentId: d.students[0]?.id || "", fee: "", amount: "", date: TODAY });
@@ -2625,6 +2724,43 @@ Amount: ${money(p.amount)}`;
     const add = () => { if (!admin || !f.studentId || !(Number(f.amount) > 0) || !(Number(f.fee) > 0)) return; const id = nextId(rows, "ACT", 4); set((p) => ({ ...p, activities: [...(p.activities || []), { ...f, id, fee: Number(f.fee), amount: Number(f.amount) }] })); toast(`${f.type} payment recorded`); setF({ ...f, amount: "" }); };
     const paid = (id, type) => rows.filter((x) => x.studentId === id && x.type === type).reduce((a, x) => a + Number(x.amount || 0), 0);
     return h(React.Fragment, null, h(PageHead, { title: "Co-curricular Activities", sub: "French and swimming payments, balances and payment dates" }), admin && h("section", { className: "card" }, h("div", { className: "card-h" }, h("h2", null, "Record activity payment")), h("div", { className: "form" }, h(Field, { label: "Category" }, h("select", { className: "select", value: f.type, onChange: (e) => setF({ ...f, type: e.target.value }) }, h("option", null, "French"), h("option", null, "Swimming"))), h(Field, { label: "Learner" }, h("select", { className: "select", value: f.studentId, onChange: (e) => setF({ ...f, studentId: e.target.value }) }, d.students.map((s) => h("option", { key: s.id, value: s.id }, s.name, " · ", s.grade)))), h(Field, { label: "Activity fee" }, h("input", { className: "input", type: "number", value: f.fee, onChange: (e) => setF({ ...f, fee: e.target.value }) })), h(Field, { label: "Amount paid" }, h("input", { className: "input", type: "number", value: f.amount, onChange: (e) => setF({ ...f, amount: e.target.value }) })), h(Field, { label: "Date" }, h("input", { className: "input", type: "date", value: f.date, onChange: (e) => setF({ ...f, date: e.target.value }) })), h("button", { className: "btn", onClick: add }, "Record payment"))), h("section", { className: "card flush" }, h("div", { className: "card-h pad" }, h("h2", null, "Learner activity balances")), h("div", { className: "tbl-wrap" }, h("table", { className: "tbl" }, h("thead", null, h("tr", null, h("th", null, "Learner"), h("th", null, "Category"), h("th", null, "Paid"), h("th", null, "Balance"), h("th", null, "Last paid"))), h("tbody", null, ["French", "Swimming"].flatMap((type) => d.students.map((s) => { const payments = rows.filter((x) => x.studentId === s.id && x.type === type); const fee = payments[0]?.fee || 0; const total = paid(s.id, type); const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0]; return h("tr", { key: type + s.id }, h("td", null, s.name, h("small", { className: "sub" }, s.grade)), h("td", null, type), h("td", null, money(total)), h("td", null, money(Math.max(0, fee - total))), h("td", null, last ? fmtDate(last.date) : "—")); })))))));
+  }
+  function Activities() {
+    const { db, d, set, toast } = useApp();
+    const admin = window.__jcmSession?.role === "Admin";
+    const [f, setF] = useState4({ type: "French", studentId: d.students[0]?.id || "", fee: "", amount: "", date: TODAY });
+    const rows = db.activities || [];
+    const add = () => {
+      if (!admin || !f.studentId || !(Number(f.amount) > 0) || !(Number(f.fee) > 0)) return;
+      set((previous) => ({ ...previous, activities: [...(previous.activities || []), { ...f, id: nextId(previous.activities || [], "ACT", 4), fee: Number(f.fee), amount: Number(f.amount) }] }));
+      toast(`${f.type} payment recorded`);
+      setF({ ...f, amount: "" });
+    };
+    return h(React.Fragment, null,
+      h(PageHead, { title: "Co-curricular Activities", sub: "French and swimming payments, balances and payment dates" }, admin && h(WorkbookSyncButton)),
+      admin && h("section", { className: "card" },
+        h("div", { className: "card-h" }, h("h2", null, "Record activity payment")),
+        h("div", { className: "form" },
+          h(Field, { label: "Category" }, h("select", { className: "select", value: f.type, onChange: (event) => setF({ ...f, type: event.target.value }) }, h("option", null, "French"), h("option", null, "Swimming"))),
+          h(Field, { label: "Learner" }, h("select", { className: "select", value: f.studentId, onChange: (event) => setF({ ...f, studentId: event.target.value }) }, d.students.map((student) => h("option", { key: student.id, value: student.id }, student.name, " · ", student.grade)))),
+          h(Field, { label: "Activity fee" }, h("input", { className: "input", type: "number", value: f.fee, onChange: (event) => setF({ ...f, fee: event.target.value }) })),
+          h(Field, { label: "Amount paid" }, h("input", { className: "input", type: "number", value: f.amount, onChange: (event) => setF({ ...f, amount: event.target.value }) })),
+          h(Field, { label: "Date" }, h("input", { className: "input", type: "date", value: f.date, onChange: (event) => setF({ ...f, date: event.target.value }) })),
+          h("button", { className: "btn", onClick: add }, "Record payment"))),
+      h("section", { className: "card flush" }, h("div", { className: "card-h pad" }, h("h2", null, "Learner activity balances")),
+        h("div", { className: "tbl-wrap" }, h("table", { className: "tbl" },
+          h("thead", null, h("tr", null, ["Learner", "Category", "Paid", "Balance", "Last paid"].map((label) => h("th", { key: label }, label)))),
+          h("tbody", null, ["French", "Swimming"].flatMap((type) => d.students.map((student) => {
+            const payments = rows.filter((entry) => entry.studentId === student.id && entry.type === type);
+            const snapshot = db.workbookSummaries?.[student.id]?.year === YEAR ? db.workbookSummaries[student.id][type] : null;
+            const localTotal = payments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+            const yearTotal = window.JCMWorkbookSync.activityTotal(rows, student.id, type, YEAR);
+            const total = snapshot ? snapshot.payments.reduce((sum, value) => sum + value, 0) + yearTotal - snapshot.baseline : localTotal;
+            const fee = snapshot ? snapshot.charge : payments[0]?.fee || 0;
+            const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+            return h("tr", { key: type + student.id }, h("td", null, student.name, h("small", { className: "sub" }, student.grade)), h("td", null, type),
+              h("td", null, money(total)), h("td", null, money(Math.max(0, fee - total))), h("td", null, last ? fmtDate(last.date) : "—"));
+          })))))));
   }
   function Prefs() {
     const { db, set, toast, theme, setTheme, resetDemo, clearAll } = useApp();
@@ -2827,8 +2963,8 @@ Amount: ${money(p.amount)}`;
       return matchesCampus && matchesName && matchesGrade;
     });
     const currentRows = allRows.filter((s) => s.status === "Active");
-    const currentPaid = (s) => sum(paymentsFor(s, currentTerm));
-    const lastPaid = (s) => currentTerm > 1 ? sum(paymentsFor(s, currentTerm - 1)) : 0;
+    const currentPaid = (s) => d.sheetPaid(s, currentTerm) ?? sum(paymentsFor(s, currentTerm));
+    const lastPaid = (s) => currentTerm > 1 ? (d.sheetPaid(s, currentTerm - 1) ?? sum(paymentsFor(s, currentTerm - 1))) : 0;
     const totalPaid = (s) => sum(db.payments.filter((p) => p.studentId === s.id && Number(p.year) === YEAR));
     const currentDue = currentRows.reduce((total, s) => total + termFee(s), 0);
     const currentTotalPaid = currentRows.reduce((total, s) => total + currentPaid(s), 0);
@@ -2851,7 +2987,7 @@ Amount: ${money(p.amount)}`;
     };
     const input = (value, onChange, type = "text") => React.createElement("input", { className: "input sm", type, value: value ?? "", onChange });
     return React.createElement(React.Fragment, null,
-      React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · editable learner balances and payment history` }),
+      React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · editable learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton)),
       React.createElement("div", { className: "kpis fees-kpis" }, [["Learners", currentRows.length, "blue"], ["Supposed to pay · current term", currentDue, "purple"], ["Total paid · current term", currentTotalPaid, "green"], ["Last term balance", lastBalance, "orange"], ["Total balance", totalBalance, "red"]].map(([label, value, tone]) => React.createElement("div", { key: label, className: "kpi static t-" + tone }, React.createElement("span", { className: "kpi-t" }, React.createElement("small", null, label), React.createElement("b", null, typeof value === "number" && label !== "Learners" ? money(value) : value))))),
       isAdmin && React.createElement(CollectForm, { onDone: () => {} }),
       React.createElement("section", { className: "card" }, React.createElement("div", { className: "card-h" }, React.createElement("h2", null, "Fee filters"), React.createElement("span", { className: "muted-s" }, `${currentRows.length} active learners`)), React.createElement("div", { className: "form" },

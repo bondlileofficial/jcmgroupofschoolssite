@@ -1,0 +1,79 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const sync = require('../System/jcm-workbook-sync');
+
+test('sync button previews changes and applies only after confirmation', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
+  const start = html.indexOf('  function WorkbookSyncButton() {');
+  const end = html.indexOf('  function ActivitiesLegacy()', start);
+  assert.ok(start >= 0 && end > start);
+  const student = { id: 'one', name: 'Student Example', grade: 'Grade 1' };
+  let db = { students: [student], payments: [], activities: [] };
+  const slots = [];
+  let hook = 0;
+  const state = (initial) => {
+    const index = hook++;
+    if (!(index in slots)) slots[index] = initial;
+    return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
+  };
+  const messages = [];
+  const rows = [{ row: 2, surname: 'Example', forenames: 'Student', grade: 'Grade 1', fees: { charge: 100, payments: [25, 30, 5], balance: 40 }, french: null, swimming: null }];
+  const context = {
+    h: (type, props, ...children) => ({ type, props: props || {}, children }),
+    React: { Fragment: 'fragment' }, useState4: state,
+    useApp: () => ({ db, d: { due: () => 100, balance: () => 100, sheetPaid: () => null }, set: (fn) => { db = fn(db); }, toast: (message) => messages.push(message) }),
+    window: { JCMWorkbookSync: sync, jcmSupabaseReady: Promise.resolve({ enabled: true, hydrated: true, client: { auth: { getSession: async () => ({ data: { session: { access_token: 'fake' } } }) } } }) },
+    fetch: async () => ({ ok: true, json: async () => ({ year: 2026, rows }) }),
+    YEAR: 2026, Modal: 'Modal', money: (value) => `$${value}`,
+  };
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const render = () => { hook = 0; return context.WorkbookSyncButton(); };
+  const find = (node, predicate) => {
+    if (!node || typeof node !== 'object') return null;
+    if (predicate(node)) return node;
+    const children = [...(node.children || []), node.props?.footer];
+    for (const child of children.flat(Infinity)) {
+      const result = find(child, predicate);
+      if (result) return result;
+    }
+    return null;
+  };
+  let tree = render();
+  await find(tree, (node) => node.type === 'button' && node.children.includes('Sync workbook')).props.onClick();
+  assert.equal(db.workbookSummaries, undefined);
+  tree = render();
+  assert.ok(find(tree, (node) => node.type === 'Modal' && node.props.title.includes('Review')));
+  const apply = find(tree, (node) => node.type === 'button' && node.children.includes('Apply reviewed totals'));
+  assert.ok(apply && !apply.props.disabled);
+  apply.props.onClick();
+  assert.equal(db.workbookSummaries.one.fees.balance, 40);
+  assert.equal(db.payments.length, 0);
+  assert.match(messages[0], /1 learners/);
+});
+
+test('fee totals include only payment changes since the workbook baseline', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
+  const start = html.indexOf('  function derive(db, campus) {');
+  const end = html.indexOf('  var csvEscape', start);
+  assert.ok(start >= 0 && end > start);
+  const context = { window: { JCMWorkbookSync: sync }, YEAR: 2026, TERM: 1, TODAY: '2026-01-01' };
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const student = { id: 'one', name: 'Student Example', status: 'Active' };
+  const payments = [{ studentId: 'one', year: 2026, term: 1, amount: 10 }];
+  const base = { students: [student], payments, activities: [], expenses: [], apps: [], staff: [], leaves: [], attendance: {} };
+  const row = { forenames: 'Student', surname: 'Example', fees: { charge: 100, payments: [25, 30, 5], balance: 40 } };
+  const db = sync.apply(base, sync.preview([row], base.students), 2026, '2026-01-01');
+  let d = context.derive(db, 'all');
+  assert.equal(d.paid.one, 60);
+  assert.equal(d.balance(student), 40);
+  db.payments.push({ studentId: 'one', year: 2026, term: 1, amount: 5 });
+  d = context.derive(db, 'all');
+  assert.equal(d.sheetPaid(student, 1), 30);
+  assert.equal(d.paid.one, 65);
+  assert.equal(d.balance(student), 35);
+});

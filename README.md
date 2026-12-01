@@ -9,3 +9,11 @@ Set `SMSX_BEARER_TOKEN` privately in Netlify. Never place the token in browser c
 After a send, the page refreshes only once its log has been saved to Supabase. Opening an SMS log checks the SMSX delivery status for recipients with provider message IDs; use **Refresh delivery status** to check again. Older messages or responses without an ID cannot be checked. Delivery checks are restricted to the same administrators and temporary tester who can send SMS.
 
 WhatsApp and email are shown as channels but cannot send until their provider integrations and private Netlify credentials are configured. Email can use saved staff addresses or a manually entered address. Parent email addresses are not currently captured in learner records.
+
+## Workbook sync
+
+Administrators can use **Sync workbook** on School Fees or Co-curricular Activities. It reads the private Google Drive XLSX workbook's `2026 Fees` tab and presents a review before applying any totals. The sync is one-way and runs only when requested. It matches full names exactly (ignoring case and repeated spaces); duplicate, incomplete or unmatched names are skipped. Missing, inconsistent or uncalculated totals and suspicious cross-row charge formulas are skipped and flagged for review.
+
+Reviewed totals are saved to the shared Supabase state without deleting or inventing payment transactions. Existing dashboard transactions remain in the ledger; changes to local payments after a sync adjust the imported totals. A later sync uses the workbook's totals as the new baseline. The workbook tab is for 2026 only; syncing is blocked when the dashboard year differs.
+
+For private access, enable Google Drive API, grant the service account Viewer access to the workbook, and set `GOOGLE_SERVICE_ACCOUNT_JSON` as a private Netlify Production Functions environment variable. Do not commit the key or expose it in browser code. The function verifies the user's Supabase session and trusted administrator role before fetching the workbook.
