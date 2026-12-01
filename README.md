@@ -12,7 +12,7 @@ WhatsApp and email are shown as channels but cannot send until their provider in
 
 ## Workbook sync
 
-Administrators can use **Sync workbook** on School Fees or Co-curricular Activities. It reads the private Google Drive XLSX workbook's `2026 Fees` tab and presents a review before applying any totals. The sync is one-way and runs only when requested. It matches full names exactly (ignoring case and repeated spaces); duplicate, incomplete or unmatched names are skipped. Missing, inconsistent or uncalculated totals and suspicious cross-row charge formulas are skipped and flagged for review.
+Administrators can use **Sync workbook** on School Fees or Co-curricular Activities. It reads the private Google Drive XLSX workbook's `2026 Fees` tab and presents a review before applying any totals. Fees paid comes from columns G-I, French paid from M-O, and swimming paid from S-U. Owing amounts come from X, Y and Z respectively. Paid totals and owing amounts are imported independently, without creating transaction records. The sync is one-way and runs only when requested. It matches full names exactly (ignoring case and repeated spaces); duplicate, incomplete or unmatched names are skipped. Missing or uncalculated values and suspicious cross-row charge formulas are skipped and flagged for review; a previous value is retained where available.
 
 Reviewed totals are saved to the shared Supabase state without deleting or inventing payment transactions. Existing dashboard transactions remain in the ledger; changes to local payments after a sync adjust the imported totals. A later sync uses the workbook's totals as the new baseline. The workbook tab is for 2026 only; syncing is blocked when the dashboard year differs.
 

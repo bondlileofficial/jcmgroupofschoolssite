@@ -8,7 +8,7 @@ const sync = require('../System/jcm-workbook-sync');
 async function fixture() {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('2026 Fees');
-  for (const [column, heading] of Object.entries({ 1: 'SURNAME', 2: 'FORENAMES', 4: 'GRADE', 6: 'Fees: Suppose To Pay', 7: 'Fees: Term 1', 13: 'French: Term 1', 19: 'Swimming: Term 1' })) sheet.getRow(1).getCell(Number(column)).value = heading;
+  for (const [column, heading] of Object.entries({ 1: 'SURNAME', 2: 'FORENAMES', 4: 'GRADE', 6: 'Fees: Suppose To Pay', 7: 'Fees: Term 1', 13: 'French: Term 1', 19: 'Swimming: Term 1', 24: 'Total Fees Owing', 25: 'Total French Owing', 26: 'Total Swimming Owing' })) sheet.getRow(1).getCell(Number(column)).value = heading;
   const row = sheet.getRow(2);
   row.getCell(1).value = 'Example';
   row.getCell(2).value = 'Student';
@@ -18,18 +18,22 @@ async function fixture() {
   row.getCell(8).value = 30;
   row.getCell(9).value = 5;
   row.getCell(10).value = { formula: 'F2-SUM(G2:I2)', result: 40 };
+  row.getCell(24).value = 55;
   row.getCell(12).value = 20;
   row.getCell(13).value = 10;
   row.getCell(16).value = { formula: 'L2-SUM(M2:O2)', result: 10 };
+  row.getCell(25).value = 15;
   row.getCell(18).value = { formula: 'IF(C6="Term 1",24,8)', result: 24 };
   row.getCell(19).value = 4;
   row.getCell(22).value = { formula: 'R2-SUM(S2:U2)', result: 20 };
+  row.getCell(26).value = 30;
   const inconsistent = sheet.getRow(3);
   inconsistent.getCell(1).value = 'Other';
   inconsistent.getCell(2).value = 'Learner';
   inconsistent.getCell(6).value = 100;
   inconsistent.getCell(7).value = 10;
   inconsistent.getCell(10).value = { sharedFormula: 'J2', result: 80 };
+  inconsistent.getCell(24).value = { formula: 'J3' };
   const missingCache = sheet.getRow(4);
   missingCache.getCell(1).value = 'No Cache';
   missingCache.getCell(2).value = 'Learner';
@@ -42,11 +46,25 @@ async function fixture() {
 test('workbook parser validates balances, cached formulas and cross-row activity formulas', async () => {
   const rows = await parseWorkbook(await fixture());
   assert.equal(rows.length, 3);
-  assert.deepEqual(rows[0].fees, { charge: 100, payments: [25, 30, 5], balance: 40 });
-  assert.deepEqual(rows[0].french, { charge: 20, payments: [10, 0, 0], balance: 10 });
-  assert.equal(rows[0].swimming, null);
-  assert.equal(rows[1].fees, null);
-  assert.equal(rows[2].fees, null);
+  assert.deepEqual(rows[0].fees, { charge: 100, payments: [25, 30, 5], balance: 55 });
+  assert.deepEqual(rows[0].french, { charge: 20, payments: [10, 0, 0], balance: 15 });
+  assert.deepEqual(rows[0].swimming, { charge: null, payments: [4, 0, 0], balance: null });
+  assert.deepEqual(rows[1].fees, { charge: 100, payments: [10, 0, 0], balance: null });
+  assert.deepEqual(rows[2].fees, { charge: 100, payments: null, balance: null });
+});
+
+test('updating paid amounts preserves an unavailable prior balance and its baseline', () => {
+  const student = { id: 'one', name: 'Student Example' };
+  const payments = [{ studentId: 'one', year: 2026, term: 1, amount: 10 }];
+  const db = { students: [student], payments, activities: [], workbookSummaries: {
+    one: { year: 2026, fees: { charge: 100, payments: [20, 0, 0], balance: 80, baseline: [5, 0, 0] } },
+  } };
+  const rows = [{ forenames: 'Student', surname: 'Example', fees: { charge: 100, payments: [30, 0, 0], balance: null } }];
+  const result = sync.apply(db, sync.preview(rows, db.students), 2026, 'now');
+  assert.deepEqual(result.workbookSummaries.one.fees.baseline, [10, 0, 0]);
+  assert.deepEqual(result.workbookSummaries.one.fees.balanceBaseline, [5, 0, 0]);
+  assert.equal(result.workbookSummaries.one.fees.balance, 80);
+  assert.deepEqual(result.payments, payments);
 });
 
 test('review skips ambiguous matches and preserves local payment history', () => {

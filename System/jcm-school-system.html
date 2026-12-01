@@ -1227,23 +1227,29 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const sheetFees = (s) => db.workbookSummaries?.[s.id]?.year === YEAR ? db.workbookSummaries[s.id].fees : null;
     const sheetPaid = (s, term) => {
       const sheet = sheetFees(s);
-      if (!sheet) return null;
+      if (!sheet?.payments || !sheet.baseline) return null;
       const local = window.JCMWorkbookSync.termTotals(db.payments, s.id, YEAR);
       return sheet.payments[term - 1] + local[term - 1] - sheet.baseline[term - 1];
     };
     db.students.forEach((s) => {
-      if (sheetFees(s)) paid[s.id] = [1, 2, 3].reduce((sum, term) => sum + sheetPaid(s, term), 0);
+      if (sheetFees(s)?.payments) paid[s.id] = [1, 2, 3].reduce((sum, term) => sum + sheetPaid(s, term), 0);
     });
-    const due = (s) => {
-      const sheet = sheetFees(s);
-      if (sheet) return sheet.charge;
+    const localDue = (s) => {
       const base = typeof s.feeDue === "number" ? s.feeDue : (s.grade && s.grade.startsWith("E.C.D") ? (s.eating ? 250 : 140) : 250) * TERM;
       const scholarship = Math.max(0, Math.min(100, Number(s.scholarshipPercent || 0)));
       return base * (1 - scholarship / 100);
     };
+    const due = (s) => sheetFees(s)?.charge ?? localDue(s);
     const balance = (s) => {
       const sheet = sheetFees(s);
-      return sheet ? sheet.charge - [1, 2, 3].reduce((sum, term) => sum + sheetPaid(s, term), 0) : due(s) - (paid[s.id] || 0);
+      if (sheet?.balance != null) {
+        const baseline = sheet.balanceBaseline || sheet.baseline;
+        const local = window.JCMWorkbookSync.termTotals(db.payments, s.id, YEAR);
+        const delta = baseline ? local.reduce((sum, amount, index) => sum + amount - baseline[index], 0) : 0;
+        return sheet.balance - delta;
+      }
+      const localPaid = db.payments.filter((p) => p.studentId === s.id && p.year === YEAR).reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      return sheet ? localDue(s) - localPaid : due(s) - (paid[s.id] || 0);
     };
     const owing = active.filter((s) => balance(s) > 0);
     const payments = db.payments.filter((p) => sById[p.studentId] && students.some((s) => s.id === p.studentId));
@@ -2683,7 +2689,7 @@ Amount: ${money(p.amount)}`;
           h("button", { className: "btn ghost", onClick: () => { setReview(null); setError(""); } }, "Cancel"),
           h("button", { className: "btn", disabled: !items.some((item) => item.student && (item.row.fees || item.row.french || item.row.swimming)), onClick: apply }, "Apply reviewed totals"))
       },
-      h("p", { className: "p-s" }, "Review each learner and the proposed totals below. Payment history is preserved. Duplicate or unmatched names and missing or inconsistent totals are skipped; previously synced totals for skipped entries remain unchanged."),
+      h("p", { className: "p-s" }, "Review each learner and the proposed totals below. Payment history is preserved. Duplicate or unmatched names and unavailable or suspicious values are skipped; previous values for skipped fields remain unchanged. If no workbook balance was previously saved, the dashboard continues to show its local balance."),
       error && h("p", { className: "err", role: "alert" }, error),
       h("div", { className: "tbl-wrap" }, h("table", { className: "tbl compact" },
         h("thead", null, h("tr", null, ["Workbook learner", "Dashboard match", "Fees balance", "French balance", "Swimming balance", "Review"].map((label) => h("th", { key: label }, label)))),
@@ -2698,13 +2704,15 @@ Amount: ${money(p.amount)}`;
             if (!item.student) return null;
             const local = (db.activities || []).filter((entry) => entry.studentId === item.student.id && entry.type === type);
             const existing = current?.[type];
-            const delta = window.JCMWorkbookSync.activityTotal(local, item.student.id, type, review.year) - (existing?.baseline || 0);
-            const paid = existing ? existing.payments.reduce((sum, value) => sum + value, 0) + delta : local.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+            const yearTotal = window.JCMWorkbookSync.activityTotal(local, item.student.id, type, review.year);
+            const delta = yearTotal - (existing?.baseline || 0);
+            const paid = existing?.payments ? existing.payments.reduce((sum, value) => sum + value, 0) + delta : local.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
             const charge = existing?.charge ?? local[0]?.fee ?? 0;
-            return { charge, balance: charge - paid };
+            const balance = existing?.balance != null ? existing.balance - (yearTotal - (existing.balanceBaseline ?? existing.baseline ?? yearTotal)) : (local[0]?.fee || 0) - local.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+            return { charge, payments: [paid], balance };
           };
           const exact = (value) => `$${Number(value).toFixed(2)}`;
-          const format = (values) => `charge ${exact(values.charge)}, paid ${exact(values.payments ? values.payments.reduce((sum, value) => sum + value, 0) : values.charge - values.balance)}, balance ${exact(values.balance)}${values.payments ? ` (terms ${values.payments.map(exact).join(", ")})` : ""}`;
+          const format = (values) => `charge ${values.charge == null ? "skipped" : exact(values.charge)}, paid ${values.payments ? exact(values.payments.reduce((sum, value) => sum + value, 0)) : "skipped"}, owing ${values.balance == null ? "skipped" : exact(values.balance)}${values.payments?.length === 3 ? ` (terms ${values.payments.map(exact).join(", ")})` : ""}`;
           const change = (proposed, existing) => proposed && existing ? `${format(existing)} → ${format(proposed)}` : "Skipped";
           return h("tr", { key: item.row.row },
             h("td", null, `${item.row.forenames} ${item.row.surname}`, h("small", { className: "sub" }, `${item.row.grade} · row ${item.row.row}`)),
@@ -2755,11 +2763,11 @@ Amount: ${money(p.amount)}`;
             const snapshot = db.workbookSummaries?.[student.id]?.year === YEAR ? db.workbookSummaries[student.id][type] : null;
             const localTotal = payments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
             const yearTotal = window.JCMWorkbookSync.activityTotal(rows, student.id, type, YEAR);
-            const total = snapshot ? snapshot.payments.reduce((sum, value) => sum + value, 0) + yearTotal - snapshot.baseline : localTotal;
-            const fee = snapshot ? snapshot.charge : payments[0]?.fee || 0;
+            const total = snapshot?.payments ? snapshot.payments.reduce((sum, value) => sum + value, 0) + yearTotal - snapshot.baseline : localTotal;
+            const balance = snapshot?.balance != null ? snapshot.balance - (yearTotal - (snapshot.balanceBaseline ?? snapshot.baseline ?? yearTotal)) : (payments[0]?.fee ?? 0) - localTotal;
             const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
             return h("tr", { key: type + student.id }, h("td", null, student.name, h("small", { className: "sub" }, student.grade)), h("td", null, type),
-              h("td", null, money(total)), h("td", null, money(Math.max(0, fee - total))), h("td", null, last ? fmtDate(last.date) : "—"));
+              h("td", null, money(total)), h("td", null, money(snapshot?.balance != null ? balance : Math.max(0, balance))), h("td", null, last ? fmtDate(last.date) : "—"));
           })))))));
   }
   function Prefs() {
@@ -2965,7 +2973,7 @@ Amount: ${money(p.amount)}`;
     const currentRows = allRows.filter((s) => s.status === "Active");
     const currentPaid = (s) => d.sheetPaid(s, currentTerm) ?? sum(paymentsFor(s, currentTerm));
     const lastPaid = (s) => currentTerm > 1 ? (d.sheetPaid(s, currentTerm - 1) ?? sum(paymentsFor(s, currentTerm - 1))) : 0;
-    const totalPaid = (s) => sum(db.payments.filter((p) => p.studentId === s.id && Number(p.year) === YEAR));
+    const totalPaid = (s) => d.paid[s.id] || 0;
     const currentDue = currentRows.reduce((total, s) => total + termFee(s), 0);
     const currentTotalPaid = currentRows.reduce((total, s) => total + currentPaid(s), 0);
     const lastBalance = currentRows.reduce((total, s) => total + (currentTerm > 1 ? Math.max(0, termFee(s) - lastPaid(s)) : 0), 0);

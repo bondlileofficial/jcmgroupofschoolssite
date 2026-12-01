@@ -30,9 +30,14 @@
       else if (sheetCounts.get(name) !== 1) reason = 'Duplicate name in workbook';
       else if (matches.length !== 1) reason = matches.length ? 'Duplicate name in dashboard' : 'Learner not found in dashboard';
       const warnings = [];
-      if (!row.fees) warnings.push('Fees missing or inconsistent');
-      if (!row.french) warnings.push('French missing or inconsistent');
-      if (!row.swimming) warnings.push('Swimming missing or inconsistent');
+      [['Fees', row.fees], ['French', row.french], ['Swimming', row.swimming]].forEach(([label, values]) => {
+        if (!values) warnings.push(`${label} unavailable`);
+        else {
+          if (values.charge === null) warnings.push(`${label} charge unavailable or suspicious`);
+          if (values.payments === null) warnings.push(`${label} paid totals unavailable`);
+          if (values.balance === null) warnings.push(`${label} owing unavailable or suspicious`);
+        }
+      });
       return { row, student: reason ? null : matches[0], reason, warnings };
     });
   }
@@ -43,9 +48,26 @@
       if (reason || !student) return;
       const old = summaries[student.id]?.year === year ? summaries[student.id] : {};
       const next = { ...old, year };
-      if (row.fees) next.fees = { ...row.fees, baseline: termTotals(db.payments, student.id, year), syncedAt };
-      if (row.french) next.French = { ...row.french, baseline: activityTotal(db.activities || [], student.id, 'French', year), syncedAt };
-      if (row.swimming) next.Swimming = { ...row.swimming, baseline: activityTotal(db.activities || [], student.id, 'Swimming', year), syncedAt };
+      const merge = (previous, values, baseline) => {
+        if (!values) return previous;
+        const result = { ...(previous || {}) };
+        if (values.charge !== null) result.charge = values.charge;
+        if (values.payments !== null) {
+          result.payments = values.payments;
+          result.baseline = baseline;
+        }
+        if (values.balance !== null) {
+          result.balance = values.balance;
+          result.balanceBaseline = baseline;
+        } else if (previous && previous.balanceBaseline === undefined && previous.balance !== undefined) {
+          result.balanceBaseline = previous.baseline;
+        }
+        result.syncedAt = syncedAt;
+        return result;
+      };
+      if (row.fees) next.fees = merge(old.fees, row.fees, termTotals(db.payments, student.id, year));
+      if (row.french) next.French = merge(old.French, row.french, activityTotal(db.activities || [], student.id, 'French', year));
+      if (row.swimming) next.Swimming = merge(old.Swimming, row.swimming, activityTotal(db.activities || [], student.id, 'Swimming', year));
       if (row.fees || row.french || row.swimming) summaries[student.id] = next;
     });
     return { ...db, workbookSummaries: summaries };

@@ -66,14 +66,55 @@ test('fee totals include only payment changes since the workbook baseline', () =
   const student = { id: 'one', name: 'Student Example', status: 'Active' };
   const payments = [{ studentId: 'one', year: 2026, term: 1, amount: 10 }];
   const base = { students: [student], payments, activities: [], expenses: [], apps: [], staff: [], leaves: [], attendance: {} };
-  const row = { forenames: 'Student', surname: 'Example', fees: { charge: 100, payments: [25, 30, 5], balance: 40 } };
+  const row = { forenames: 'Student', surname: 'Example', fees: { charge: 100, payments: [25, 30, 5], balance: 55 } };
   const db = sync.apply(base, sync.preview([row], base.students), 2026, '2026-01-01');
   let d = context.derive(db, 'all');
   assert.equal(d.paid.one, 60);
-  assert.equal(d.balance(student), 40);
+  assert.equal(d.balance(student), 55);
   db.payments.push({ studentId: 'one', year: 2026, term: 1, amount: 5 });
   d = context.derive(db, 'all');
   assert.equal(d.sheetPaid(student, 1), 30);
   assert.equal(d.paid.one, 65);
-  assert.equal(d.balance(student), 35);
+  assert.equal(d.balance(student), 50);
+  const updated = sync.apply(db, sync.preview([{ forenames: 'Student', surname: 'Example', fees: { charge: 100, payments: [50, 30, 5], balance: null } }], [student]), 2026, 'later');
+  d = context.derive(updated, 'all');
+  assert.equal(d.paid.one, 85);
+  assert.equal(d.balance(student), 50);
+  updated.payments.push({ studentId: 'one', year: 2026, term: 2, amount: 5 });
+  d = context.derive(updated, 'all');
+  assert.equal(d.paid.one, 90);
+  assert.equal(d.balance(student), 45);
+});
+
+test('activities show workbook owing and later payment changes independently', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
+  const start = html.indexOf('  function Activities() {');
+  const end = html.indexOf('  function Prefs()', start);
+  assert.ok(start >= 0 && end > start);
+  const student = { id: 'one', name: 'Student Example', grade: 'Grade 1' };
+  const db = { activities: [{ studentId: 'one', type: 'French', date: '2026-03-01', amount: 5, fee: 100 }], workbookSummaries: {
+    one: { year: 2026, French: { charge: 100, payments: [10, 0, 0], baseline: 0, balance: 55, balanceBaseline: 0 } },
+  } };
+  const context = {
+    h: (type, props, ...children) => ({ type, props: props || {}, children }),
+    React: { Fragment: 'fragment' }, useState4: (v) => [v, () => {}],
+    useApp: () => ({ db, d: { students: [student] }, set: () => {}, toast: () => {} }),
+    window: { __jcmSession: { role: 'Teacher' }, JCMWorkbookSync: sync },
+    YEAR: 2026, TODAY: '2026-03-01', PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton',
+    Field: 'Field', fmtDate: (date) => date, money: (n) => `$${n}`,
+  };
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  const find = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'tr' && node.props.key === 'Frenchone') return node;
+    for (const child of (node.children || []).flat(Infinity)) {
+      const result = find(child);
+      if (result) return result;
+    }
+    return null;
+  };
+  const row = find(context.Activities());
+  assert.equal(row.children[2].children[0], '$15');
+  assert.equal(row.children[3].children[0], '$50');
 });

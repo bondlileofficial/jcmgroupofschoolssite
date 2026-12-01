@@ -29,13 +29,12 @@ function number(cell, blankIsZero = false) {
 function totals(row, chargeColumn, paymentStart, balanceColumn) {
   const chargeCell = row.getCell(chargeColumn);
   const formula = chargeCell.formula;
-  if (formula && [...formula.matchAll(/\bC\$?(\d+)\b/gi)].some((match) => Number(match[1]) !== row.number)) return null;
-  const charge = number(chargeCell);
-  const payments = [0, 1, 2].map((offset) => number(row.getCell(paymentStart + offset), true));
-  const balance = number(row.getCell(balanceColumn));
-  if (charge === null || balance === null || payments.includes(null)) return null;
-  if (Math.abs(charge - payments.reduce((a, b) => a + b, 0) - balance) > 0.01) return null;
-  return { charge, payments, balance };
+  const suspiciousCharge = formula && [...formula.matchAll(/\bC\$?(\d+)\b/gi)].some((match) => Number(match[1]) !== row.number);
+  const charge = suspiciousCharge ? null : number(chargeCell);
+  const terms = [0, 1, 2].map((offset) => number(row.getCell(paymentStart + offset), true));
+  const payments = terms.includes(null) ? null : terms;
+  const balance = suspiciousCharge ? null : number(row.getCell(balanceColumn));
+  return charge === null && payments === null && balance === null ? null : { charge, payments, balance };
 }
 
 async function parseWorkbook(buffer) {
@@ -43,7 +42,7 @@ async function parseWorkbook(buffer) {
   await workbook.xlsx.load(buffer);
   const sheet = workbook.getWorksheet('2026 Fees');
   if (!sheet) throw new Error('The workbook has no "2026 Fees" tab.');
-  const expected = { 1: 'SURNAME', 2: 'FORENAMES', 4: 'GRADE', 6: 'Fees: Suppose To Pay', 7: 'Fees: Term 1', 13: 'French: Term 1', 19: 'Swimming: Term 1' };
+  const expected = { 1: 'SURNAME', 2: 'FORENAMES', 4: 'GRADE', 6: 'Fees: Suppose To Pay', 7: 'Fees: Term 1', 13: 'French: Term 1', 19: 'Swimming: Term 1', 24: 'Total Fees Owing', 25: 'Total French Owing', 26: 'Total Swimming Owing' };
   for (const [column, heading] of Object.entries(expected)) {
     if (sheet.getRow(1).getCell(Number(column)).text.trim().toLowerCase() !== heading.toLowerCase()) {
       throw new Error(`The workbook layout has changed near column ${column}; check its headers before syncing.`);
@@ -61,9 +60,9 @@ async function parseWorkbook(buffer) {
       surname,
       forenames,
       grade: row.getCell(4).text.trim(),
-      fees: totals(row, 6, 7, 10),
-      french: totals(row, 12, 13, 16),
-      swimming: totals(row, 18, 19, 22),
+      fees: totals(row, 6, 7, 24),
+      french: totals(row, 12, 13, 25),
+      swimming: totals(row, 18, 19, 26),
     });
   });
   if (!rows.length) throw new Error('The workbook does not contain any learner rows.');
