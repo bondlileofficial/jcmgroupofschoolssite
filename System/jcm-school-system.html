@@ -2034,6 +2034,8 @@ Amount: ${money(p.amount)}`;
 
   function Communication() {
     const { db, d, set, toast } = useApp();
+    const MAX_SMS_RECIPIENTS = 1000;
+    const SMS_REQUEST_BATCH_SIZE = 100;
     const [aud, setAud] = useState3("all");
     const [channel, setChannel] = useState3("SMS");
     const [tpl, setTpl] = useState3("");
@@ -2118,7 +2120,7 @@ Amount: ${money(p.amount)}`;
       }
     };
     const send = async () => {
-      if (!channelReady || sending || !body.trim() || targets.length === 0 || targets.length > 100) return;
+      if (!channelReady || sending || !body.trim() || targets.length === 0 || targets.length > MAX_SMS_RECIPIENTS) return;
       setSending(true);
       setSendError("");
       setSendNotice("");
@@ -2129,16 +2131,37 @@ Amount: ${money(p.amount)}`;
         if (sessionError) throw sessionError;
         const accessToken = data?.session?.access_token;
         if (!accessToken) throw new Error("Your session has expired. Sign in again before sending.");
-        const response = await fetch("/.netlify/functions/send-sms", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-          body: JSON.stringify({ recipients: targets.map((target) => target.recipient), message: body.trim() })
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || `SMS sending failed (${response.status}).`);
-        const outcomes = Array.isArray(result.results)
-          ? result.results
-          : targets.map((target) => ({ recipient: target.recipient, status: result.ok ? "accepted" : "failed", error: result.error }));
+        const outcomes = [];
+        for (let offset = 0; offset < targets.length; offset += SMS_REQUEST_BATCH_SIZE) {
+          const batch = targets.slice(offset, offset + SMS_REQUEST_BATCH_SIZE);
+          try {
+            const response = await fetch("/.netlify/functions/send-sms", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+              body: JSON.stringify({ recipients: batch.map((target) => target.recipient), message: body.trim() })
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || `SMS sending failed (${response.status}).`);
+            const batchOutcomes = Array.isArray(result.results)
+              ? result.results
+              : batch.map((target) => ({ recipient: target.recipient, status: result.ok ? "accepted" : "failed", error: result.error }));
+            const resultByRecipient = new Map(batchOutcomes.map((outcome) => [outcome.recipient, outcome]));
+            batch.forEach((target) => outcomes.push(resultByRecipient.get(target.recipient) || {
+              recipient: target.recipient,
+              status: "failed",
+              error: "No result was returned for this recipient."
+            }));
+          } catch (error) {
+            const failure = error.message || "SMS sending failed.";
+            batch.forEach((target) => outcomes.push({ recipient: target.recipient, status: "failed", error: failure }));
+            targets.slice(offset + batch.length).forEach((target) => outcomes.push({
+              recipient: target.recipient,
+              status: "failed",
+              error: `Not sent because an earlier batch failed: ${failure}`
+            }));
+            break;
+          }
+        }
         const names = new Map(targets.map((target) => [target.recipient, target.name]));
         saveLog(outcomes.map((outcome) => ({
           recipient: outcome.recipient,
@@ -2229,22 +2252,22 @@ Amount: ${money(p.amount)}`;
           ),
           React.createElement("div", { className: "form-f" },
             React.createElement("span", { className: "grow" }),
-            React.createElement("button", { className: "btn", disabled: !channelReady || sending || !body.trim() || targets.length === 0 || targets.length > 100, onClick: send },
+            React.createElement("button", { className: "btn", disabled: !channelReady || sending || !body.trim() || targets.length === 0 || targets.length > MAX_SMS_RECIPIENTS, onClick: send },
               React.createElement(Icon, { name: "send", size: 16 }),
               sending ? "Sending…" : channelReady ? `Send SMS to ${targets.length}` : `Send ${channel} (setup required)`
             )
           ),
           sendError && React.createElement("p", { className: "p-s", role: "alert", style: { color: "var(--danger, #bd3e38)" } }, sendError),
           sendNotice && React.createElement("p", { className: "p-s", role: "status" }, sendNotice),
-          targets.length > 100
-            ? React.createElement("p", { className: "p-s muted-s note-box" }, "A single SMS send is limited to 100 unique recipients. Choose a smaller campus or class group.")
+          targets.length > MAX_SMS_RECIPIENTS
+            ? React.createElement("p", { className: "p-s muted-s note-box" }, `A single SMS send is limited to ${MAX_SMS_RECIPIENTS} unique recipients. Choose a smaller campus or class group.`)
             : !channelReady
               ? React.createElement("p", { className: "p-s muted-s note-box" }, `${channel} delivery is not configured yet. Add the provider integration and private Netlify credentials before sending.`)
               : aud === "manual" && targets.length === 0
                 ? React.createElement("p", { className: "p-s muted-s note-box" }, channel === "Email" ? "Enter a valid email address." : "Enter a valid international phone number, including country code.")
               : channel === "Email" && aud !== "manual" && targets.length === 0
                 ? React.createElement("p", { className: "p-s muted-s note-box" }, "No email addresses are saved for this group yet.")
-                : React.createElement("p", { className: "p-s muted-s note-box" }, "SMS messages are submitted individually through SMSX. Each accepted or failed recipient is saved to the shared Supabase communication log.")
+                : React.createElement("p", { className: "p-s muted-s note-box" }, `SMS messages are submitted through SMSX in batches of ${SMS_REQUEST_BATCH_SIZE}. Each accepted or failed recipient is saved to the shared Supabase communication log.`)
         )
       ),
       view && React.createElement(Modal, {

@@ -2,7 +2,7 @@
 
 ## Communication setup
 
-The Communication dashboard sends SMS through the Netlify `send-sms` function. It supports manually entered phone numbers and saved parent/staff groups, with up to 100 unique numbers per send. Per-recipient accepted/failed results are stored in the shared Supabase `jcm_portal_state` message log. An “accepted” result means SMSX accepted the request; it is not a delivery receipt.
+The Communication dashboard sends SMS through the Netlify `send-sms` function. It supports manually entered phone numbers and saved parent/staff groups, with up to 1,000 unique numbers per send. Sends are split into batches of 100 to keep each function request bounded. Per-recipient accepted/failed results are stored in the shared Supabase `jcm_portal_state` message log; no database schema change is needed. An “accepted” result means SMSX accepted the request; it is not a delivery receipt.
 
 Set `SMSX_BEARER_TOKEN` privately in Netlify. Never place the token in browser code or commit it. The function checks the trusted Supabase `app_metadata.role` server-side for administrators. A temporary tester allowlist is configured for SMS testing; remove this exception after testing.
 
