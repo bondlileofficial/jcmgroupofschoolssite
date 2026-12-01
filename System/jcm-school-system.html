@@ -48,7 +48,7 @@
       let stateWrite = Promise.resolve();
       const reportSync = (state, message) => {
         window.dispatchEvent(new CustomEvent('jcm-supabase-sync', { detail: { state, message } }));
-        window.jcmShowSyncNotice?.(message, state);
+        if (state !== 'saved') window.jcmShowSyncNotice?.(message, state);
       };
       const read = async (table, id) => {
         const { data, error } = await client.from(table).select('*').eq('id', id).maybeSingle();
@@ -83,9 +83,13 @@
         },
         markHydrated() {
           hydrated = true;
-          window.jcmShowSyncNotice?.('Connected to the shared Supabase database.', 'success');
         },
         async loadState() { return (await read('jcm_portal_state', 'primary'))?.state || null; },
+        async flushState(state) {
+          if (!hydrated) throw new Error('Shared database is not ready.');
+          clearTimeout(stateTimer);
+          await saveState(state);
+        },
         queueSave(state) {
           if (!hydrated) return;
           clearTimeout(stateTimer);
@@ -2045,7 +2049,44 @@ Amount: ${money(p.amount)}`;
     const [view, setView] = useState3(null);
     const [sending, setSending] = useState3(false);
     const [sendError, setSendError] = useState3("");
-    const [sendNotice, setSendNotice] = useState3("");
+    const [pendingRefresh, setPendingRefresh] = useState3(null);
+    const [checking, setChecking] = useState3(false);
+    const [checkError, setCheckError] = useState3("");
+    const refreshStarted = React.useRef(null);
+    useEffect3(() => {
+      if (!pendingRefresh || refreshStarted.current === pendingRefresh.id || !db.messages.some((item) => item.id === pendingRefresh.id)) return;
+      refreshStarted.current = pendingRefresh.id;
+      (async () => {
+        try {
+          const status = await window.jcmSupabaseReady;
+          if (!status?.enabled) throw new Error(status?.reason || "Shared database is unavailable.");
+          await status.flushState(db);
+          sessionStorage.setItem("jcm-sms-result", JSON.stringify(pendingRefresh));
+          location.hash = "communication";
+          location.reload();
+        } catch (error) {
+          setSendError(`Message results could not be saved to the shared database. The page was not refreshed: ${error.message || error}`);
+          setPendingRefresh(null);
+        }
+      })();
+    }, [db, pendingRefresh]);
+    useEffect3(() => {
+      const saved = sessionStorage.getItem("jcm-sms-result");
+      if (!saved) return;
+      try {
+        const result = JSON.parse(saved);
+        const message = db.messages.find((item) => item.id === result.id);
+        if (!message) return;
+        sessionStorage.removeItem("jcm-sms-result");
+        setView(message);
+        if (result.success) toast("Message has been sent.");
+        else setSendError(result.notice);
+      } catch (error) {
+        console.error("Could not restore the SMS result after refresh.", error);
+        sessionStorage.removeItem("jcm-sms-result");
+        setSendError("Could not restore the message result after refresh. Open it from the communication log.");
+      }
+    }, [db.messages, toast]);
     const groups = useMemo2(() => {
       const options = [
         { key: "all", label: "All parents", contacts: d.active },
@@ -2106,24 +2147,70 @@ Amount: ${money(p.amount)}`;
         status,
         recipientDetails: results
       };
+      const id = nextId(db.messages, "MSG", 3);
       set((previous) => ({
         ...previous,
-        messages: [...previous.messages, { ...log, id: nextId(previous.messages, "MSG", 3) }]
+        messages: [...previous.messages, { ...log, id }]
       }));
-      if (acceptedCount === results.length) {
-        setSendNotice(`SMS accepted by the provider for ${acceptedCount} ${acceptedCount === 1 ? "recipient" : "recipients"}.`);
-        toast(`SMS accepted for ${acceptedCount} ${acceptedCount === 1 ? "recipient" : "recipients"}`);
-      } else {
-        const message = `SMS result: ${acceptedCount} accepted, ${results.length - acceptedCount} failed. See the communication log.`;
-        setSendError(message);
-        toast(message);
+      setPendingRefresh({
+        id,
+        success: acceptedCount === results.length,
+        notice: `SMS result: ${acceptedCount} accepted, ${results.length - acceptedCount} not confirmed. Check recipient statuses before retrying.`
+      });
+    };
+    const checkDelivery = async (message) => {
+      const ids = [...new Set((message.recipientDetails || []).map((item) => item.providerId).filter(Boolean))];
+      if (!ids.length) return;
+      setChecking(true);
+      setCheckError("");
+      const updates = new Map();
+      try {
+        const status = await window.jcmSupabaseReady;
+        if (!status?.enabled) throw new Error(status?.reason || "Sign in to check delivery statuses.");
+        const { data, error } = await status.client.auth.getSession();
+        if (error) throw error;
+        const accessToken = data?.session?.access_token;
+        if (!accessToken) throw new Error("Your session has expired. Sign in again.");
+        for (let offset = 0; offset < ids.length; offset += 25) {
+          const response = await fetch("/.netlify/functions/sms-status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({ ids: ids.slice(offset, offset + 25) })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || `Delivery check failed (${response.status}).`);
+          if (!Array.isArray(result.results)) throw new Error("Delivery check returned an invalid response.");
+          result.results.forEach((item) => updates.set(item.id, item));
+        }
+      } catch (error) {
+        setCheckError(error.message || "Delivery statuses could not be checked.");
+      } finally {
+        const updated = {
+          ...message,
+          recipientDetails: message.recipientDetails.map((recipient) => {
+            const result = updates.get(recipient.providerId);
+            return result ? { ...recipient, deliveryStatus: result.status || recipient.deliveryStatus, deliveryError: result.error || "" } : recipient;
+          })
+        };
+        setView((current) => current?.id === message.id ? updated : current);
+        if (updates.size) set((previous) => ({
+          ...previous,
+          messages: previous.messages.map((item) => item.id === message.id ? { ...item, recipientDetails: updated.recipientDetails } : item)
+        }));
+        setChecking(false);
       }
     };
+    useEffect3(() => {
+      if (view?.channel === "SMS" && view.recipientDetails?.some((recipient) => recipient.providerId)) {
+        checkDelivery(view);
+      } else {
+        setCheckError("");
+      }
+    }, [view?.id]);
     const send = async () => {
-      if (!channelReady || sending || !body.trim() || targets.length === 0 || targets.length > MAX_SMS_RECIPIENTS) return;
+      if (!channelReady || sending || pendingRefresh || !body.trim() || targets.length === 0 || targets.length > MAX_SMS_RECIPIENTS) return;
       setSending(true);
       setSendError("");
-      setSendNotice("");
       try {
         const status = await window.jcmSupabaseReady;
         if (!status?.enabled) throw new Error(status?.reason || "SMS requires a signed-in Supabase account.");
@@ -2153,10 +2240,10 @@ Amount: ${money(p.amount)}`;
             }));
           } catch (error) {
             const failure = error.message || "SMS sending failed.";
-            batch.forEach((target) => outcomes.push({ recipient: target.recipient, status: "failed", error: failure }));
+            batch.forEach((target) => outcomes.push({ recipient: target.recipient, status: "unknown", error: `Result unknown: ${failure}` }));
             targets.slice(offset + batch.length).forEach((target) => outcomes.push({
               recipient: target.recipient,
-              status: "failed",
+              status: "not sent",
               error: `Not sent because an earlier batch failed: ${failure}`
             }));
             break;
@@ -2252,13 +2339,12 @@ Amount: ${money(p.amount)}`;
           ),
           React.createElement("div", { className: "form-f" },
             React.createElement("span", { className: "grow" }),
-            React.createElement("button", { className: "btn", disabled: !channelReady || sending || !body.trim() || targets.length === 0 || targets.length > MAX_SMS_RECIPIENTS, onClick: send },
+            React.createElement("button", { className: "btn", disabled: !channelReady || sending || !!pendingRefresh || !body.trim() || targets.length === 0 || targets.length > MAX_SMS_RECIPIENTS, onClick: send },
               React.createElement(Icon, { name: "send", size: 16 }),
               sending ? "Sending…" : channelReady ? `Send SMS to ${targets.length}` : `Send ${channel} (setup required)`
             )
           ),
           sendError && React.createElement("p", { className: "p-s", role: "alert", style: { color: "var(--danger, #bd3e38)" } }, sendError),
-          sendNotice && React.createElement("p", { className: "p-s", role: "status" }, sendNotice),
           targets.length > MAX_SMS_RECIPIENTS
             ? React.createElement("p", { className: "p-s muted-s note-box" }, `A single SMS send is limited to ${MAX_SMS_RECIPIENTS} unique recipients. Choose a smaller campus or class group.`)
             : !channelReady
@@ -2267,24 +2353,28 @@ Amount: ${money(p.amount)}`;
                 ? React.createElement("p", { className: "p-s muted-s note-box" }, channel === "Email" ? "Enter a valid email address." : "Enter a valid international phone number, including country code.")
               : channel === "Email" && aud !== "manual" && targets.length === 0
                 ? React.createElement("p", { className: "p-s muted-s note-box" }, "No email addresses are saved for this group yet.")
-                : React.createElement("p", { className: "p-s muted-s note-box" }, `SMS messages are submitted through SMSX in batches of ${SMS_REQUEST_BATCH_SIZE}. Each accepted or failed recipient is saved to the shared Supabase communication log.`)
+                : null
         )
       ),
       view && React.createElement(Modal, {
         title: view.subject || `${view.channel} message`,
         onClose: () => setView(null),
-        footer: React.createElement("button", { className: "btn", onClick: () => setView(null) }, "Close")
+        footer: React.createElement(React.Fragment, null,
+          view.recipientDetails?.some((recipient) => recipient.providerId) && React.createElement("button", { className: "btn ghost", disabled: checking, onClick: () => checkDelivery(view) }, checking ? "Checking delivery..." : "Refresh delivery status"),
+          React.createElement("button", { className: "btn", onClick: () => setView(null) }, "Close"))
       },
       React.createElement("p", { className: "p-s muted-s" },
         view.channel, " to ", view.audience, " · ", view.recipients, " ", view.recipients === 1 ? "recipient" : "recipients", " · ", fmtDate(view.date),
         view.status ? ` · ${view.status}` : ""),
       React.createElement("p", { className: "msg-full" }, view.body),
+      checkError && React.createElement("p", { className: "p-s", role: "alert" }, checkError),
       view.recipientDetails?.length > 0 && React.createElement("ul", { className: "msgs" },
         view.recipientDetails.map((recipient, index) => React.createElement("li", { key: `${recipient.recipient}-${index}` },
           React.createElement("span", { className: "m-top" },
             React.createElement("b", null, recipient.name || recipient.recipient),
-            React.createElement(Pill, { tone: recipient.status === "accepted" ? "good" : "crit" }, recipient.status)),
-          recipient.error && React.createElement("span", { className: "m-sub" }, recipient.error)
+            React.createElement(Pill, { tone: recipient.deliveryStatus === "Delivered" ? "good" : recipient.status === "failed" || ["Undelivered", "Expired", "Skipped"].includes(recipient.deliveryStatus) ? "crit" : "warn" }, recipient.deliveryStatus || (recipient.status === "accepted" ? recipient.providerId ? "Accepted - delivery not checked" : "Accepted - delivery status unavailable" : recipient.status))),
+          React.createElement("span", { className: "m-sub" }, recipient.recipient),
+          (recipient.error || recipient.deliveryError) && React.createElement("span", { className: "m-sub" }, recipient.error || recipient.deliveryError)
         ))
       ))
     );
@@ -2844,7 +2934,6 @@ Amount: ${money(p.amount)}`;
           const result = await status.bootstrapState(seed);
           if (active && result?.state) setDb(result.state);
           status.markHydrated();
-            window.jcmShowSyncNotice?.("Connected to the shared Supabase database.", "success");
           }
         }
         if (active) setDataReady(true);

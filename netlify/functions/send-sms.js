@@ -1,37 +1,7 @@
-const { handler: getSupabaseConfig } = require('./supabase-config');
-
-const SMS_TESTER_EMAIL = 'jcmprimaryschoolofficial@gmail.com';
+const { authorize, respond } = require('./lib/sms-auth');
 const SMSX_URL = 'https://portal.smsx.app/api/v3/sms/send';
 const MAX_RECIPIENTS = 100;
 const MAX_CONCURRENT_SENDS = 5;
-
-const respond = (statusCode, body) => ({
-  statusCode,
-  headers: {
-    'content-type': 'application/json',
-    'cache-control': 'no-store',
-  },
-  body: JSON.stringify(body),
-});
-
-const getSupabaseUser = async (accessToken) => {
-  const configResponse = await getSupabaseConfig();
-  const config = JSON.parse(configResponse.body);
-  if (configResponse.statusCode !== 200 || !config.url || !config.anonKey) {
-    throw new Error(config.error || 'Supabase authentication is not configured.');
-  }
-
-  const response = await fetch(new URL('/auth/v1/user', config.url), {
-    headers: {
-      apikey: config.anonKey,
-      authorization: `Bearer ${accessToken}`,
-    },
-  });
-  if (!response.ok) return null;
-
-  const user = await response.json();
-  return user && typeof user === 'object' ? user : null;
-};
 
 const sendOne = async (recipient, message, token) => {
   let response;
@@ -51,7 +21,7 @@ const sendOne = async (recipient, message, token) => {
     });
   } catch (error) {
     console.error('Could not reach the SMSX service.', error);
-    return { recipient, status: 'failed', error: 'Could not reach the SMS provider.' };
+    return { recipient, status: 'unknown', error: 'SMS provider response unavailable; delivery is unknown.' };
   }
 
   const responseText = await response.text();
@@ -87,34 +57,9 @@ exports.handler = async (event) => {
     return respond(405, { error: 'Use POST to send an SMS.' });
   }
 
-  const token = process.env.SMSX_BEARER_TOKEN?.trim();
-  if (!token) {
-    return respond(503, { error: 'SMS sending is not configured. Set SMSX_BEARER_TOKEN in Netlify.' });
-  }
-
-  const authorization = event.headers?.authorization || event.headers?.Authorization || '';
-  const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!accessToken) {
-    return respond(401, { error: 'Sign in with an administrator account to send an SMS.' });
-  }
-
-  let user;
-  try {
-    user = await getSupabaseUser(accessToken);
-  } catch (error) {
-    console.error('Could not verify the Supabase session for SMS sending.', error);
-    return respond(503, { error: 'Could not verify your sign-in session. Try again.' });
-  }
-  if (!user) {
-    return respond(401, { error: 'Your sign-in session is invalid or expired.' });
-  }
-
-  const isAdmin = user.app_metadata?.role === 'Admin';
-  const isSmsTester = typeof user.email === 'string'
-    && user.email.trim().toLowerCase() === SMS_TESTER_EMAIL;
-  if (!isAdmin && !isSmsTester) {
-    return respond(403, { error: 'Only administrators or the approved SMS tester can send messages.' });
-  }
+  const auth = await authorize(event);
+  if (auth.error) return auth.error;
+  const { token } = auth;
 
   let payload;
   try {

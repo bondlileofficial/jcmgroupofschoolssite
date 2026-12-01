@@ -6,4 +6,6 @@ The Communication dashboard sends SMS through the Netlify `send-sms` function. I
 
 Set `SMSX_BEARER_TOKEN` privately in Netlify. Never place the token in browser code or commit it. The function checks the trusted Supabase `app_metadata.role` server-side for administrators. A temporary tester allowlist is configured for SMS testing; remove this exception after testing.
 
+After a send, the page refreshes only once its log has been saved to Supabase. Opening an SMS log checks the SMSX delivery status for recipients with provider message IDs; use **Refresh delivery status** to check again. Older messages or responses without an ID cannot be checked. Delivery checks are restricted to the same administrators and temporary tester who can send SMS.
+
 WhatsApp and email are shown as channels but cannot send until their provider integrations and private Netlify credentials are configured. Email can use saved staff addresses or a manually entered address. Parent email addresses are not currently captured in learner records.
