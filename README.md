@@ -1,5 +1,9 @@
 # JCM Group of Schools
 
+## Student records
+
+Student records are stored in the `students` array within the shared Supabase `jcm_portal_state` JSON document. Adding, editing or deleting a student from the Students page waits for a database save before showing success; an error offers a retry. The browser also keeps a local copy. The shared document uses last-writer-wins saves, so simultaneous edits from different devices can overwrite one another.
+
 ## Communication setup
 
 The Communication dashboard sends SMS through the Netlify `send-sms` function. It supports manually entered phone numbers and saved parent/staff groups, with up to 1,000 unique numbers per send. Sends are split into batches of 100 to keep each function request bounded. Per-recipient accepted/failed results are stored in the shared Supabase `jcm_portal_state` message log; no database schema change is needed. An “accepted” result means SMSX accepted the request; it is not a delivery receipt.

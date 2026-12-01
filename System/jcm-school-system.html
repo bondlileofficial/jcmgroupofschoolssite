@@ -1193,9 +1193,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function saveDb(db) {
     try {
       localStorage.setItem(KEY, JSON.stringify(db));
-      window.jcmSupabase?.queueSave(db);
     } catch (e) {
+      console.error("Could not save school data to browser storage", e);
+      window.jcmShowSyncNotice?.("Could not save a local copy of school data. Check browser storage.", "error");
     }
+    window.jcmSupabase?.queueSave(db);
   }
   function emptyDb(prev) {
     return { v: 1, school: prev.school, feeStructure: prev.feeStructure, students: [], apps: [], attendance: {}, payments: [], expenses: [], exams: [], messages: [], staff: [], leaves: [], payrolls: [], fundraising: [], activities: [] };
@@ -1581,8 +1583,50 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       }
     ))), /* @__PURE__ */ React.createElement("div", { className: "grid-2" }, /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("div", { className: "card-h" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", null, "Fees Collection"), /* @__PURE__ */ React.createElement("span", { className: "muted-s" }, money(total), " collected in ", year)), /* @__PURE__ */ React.createElement("select", { className: "select sm", value: range, onChange: (e) => setRange(e.target.value), "aria-label": "Year" }, /* @__PURE__ */ React.createElement("option", { value: "this" }, "This Year"), /* @__PURE__ */ React.createElement("option", { value: "last" }, "Last Year"))), /* @__PURE__ */ React.createElement(BarChart, { labels: MONTHS, series: [{ name: "Collected", color: "var(--s1)", values: collected }], tipFmt: (v) => money(v) })), /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("div", { className: "card-h" }, /* @__PURE__ */ React.createElement("h2", null, "Quick Links")), /* @__PURE__ */ React.createElement("ul", { className: "links" }, [["students", "Student Records", "students"], ["exams", "Exam Management", "exams"], ["fees", "Fee Collection", "fees"], ["reports", "Reports", "reports"]].map(([r, l, ic]) => /* @__PURE__ */ React.createElement("li", { key: r }, /* @__PURE__ */ React.createElement("button", { onClick: () => go(r) }, /* @__PURE__ */ React.createElement("span", { className: "ql-i" }, /* @__PURE__ */ React.createElement(Icon, { name: ic, size: 18 })), l, /* @__PURE__ */ React.createElement(Icon, { name: "right", size: 16, className: "chev" }))))))));
   }
+  function useConfirmedStudentChange(db, set) {
+    const [pending, setPending] = React.useState(null);
+    const [error, setError] = React.useState("");
+    const [attempt, setAttempt] = React.useState(0);
+    const started = React.useRef(-1);
+    React.useEffect(() => {
+      if (!pending || db.students === pending.before || started.current === attempt) return;
+      started.current = attempt;
+      (async () => {
+        try {
+          const status = await window.jcmSupabaseReady;
+          if (!status?.enabled || !status.hydrated) throw new Error(status?.reason || "Shared database is not ready.");
+          await status.flushState(db);
+          setPending(null);
+          setError("");
+          pending.onSaved();
+        } catch (failure) {
+          const message = `Student changes have not been confirmed in Supabase. Retry saves the previously submitted details: ${failure.message || failure}`;
+          setError(message);
+          window.jcmShowSyncNotice?.(message, "error");
+        }
+      })();
+    }, [db, pending, attempt]);
+    const submit = (change, onSaved) => {
+      if (pending) {
+        if (!error) return;
+        setError("");
+        setAttempt((value) => value + 1);
+        return;
+      }
+      if (!window.jcmSupabase?.enabled || !window.jcmSupabase.hydrated) {
+        setError("Connect and sign in to the shared Supabase database before saving student changes.");
+        return;
+      }
+      setError("");
+      setPending({ before: db.students, onSaved });
+      set(change);
+      setAttempt((value) => value + 1);
+    };
+    return { submit, error, saving: !!pending && !error };
+  }
   function StudentForm({ student, onClose }) {
     const { db, set, toast, campus } = useApp();
+    const confirmed = useConfirmedStudentChange(db, set);
     const [f, setF] = useState2(student ? { ...student, scholarshipPercent: Number(student.scholarshipPercent || 0) } : {
       name: "",
       gender: "Female",
@@ -1607,28 +1651,34 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       if (!Number.isFinite(scholarshipPercent) || scholarshipPercent < 0 || scholarshipPercent > 100) return setErr("Scholarship must be between 0% and 100%.");
       const clean = { ...f, scholarshipPercent, name: f.name.trim(), campus: campusOfGrade(f.grade) };
       if (student) {
-        set((p) => ({ ...p, students: p.students.map((s) => s.id === student.id ? { ...s, ...clean } : s) }));
-        toast("Saved changes to " + clean.name);
+        confirmed.submit((p) => ({ ...p, students: p.students.map((s) => s.id === student.id ? { ...s, ...clean } : s) }), () => {
+          toast("Saved changes to " + clean.name);
+          onClose();
+        });
       } else {
         const id = nextId(db.students, "JCM");
-        set((p) => ({ ...p, students: [...p.students, { ...clean, id, enrolled: TODAY }] }));
-        toast(`${clean.name} added as ${id}`);
+        confirmed.submit((p) => ({ ...p, students: [...p.students, { ...clean, id, enrolled: TODAY }] }), () => {
+          toast(`${clean.name} added as ${id}`);
+          onClose();
+        });
       }
-      onClose();
     };
     return /* @__PURE__ */ React.createElement(
       Modal,
       {
         title: student ? "Edit student" : "Add student",
         onClose,
-        footer: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "err" }, err), /* @__PURE__ */ React.createElement("button", { className: "btn ghost", onClick: onClose }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: save }, student ? "Save changes" : "Add student"))
+        footer: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "err", role: "alert" }, confirmed.error || err), /* @__PURE__ */ React.createElement("button", { className: "btn ghost", onClick: onClose, disabled: confirmed.saving }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: save, disabled: confirmed.saving }, confirmed.saving ? "Saving..." : confirmed.error ? "Retry save" : student ? "Save changes" : "Add student"))
       },
       /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "Full name", span: true }, /* @__PURE__ */ React.createElement("input", { id: "sf-name", className: "input", value: f.name, onChange: up("name"), autoFocus: true })), /* @__PURE__ */ React.createElement(Field, { label: "Gender" }, /* @__PURE__ */ React.createElement("select", { id: "sf-gender", className: "select", value: f.gender, onChange: up("gender") }, /* @__PURE__ */ React.createElement("option", null, "Female"), /* @__PURE__ */ React.createElement("option", null, "Male"))), /* @__PURE__ */ React.createElement(Field, { label: "Date of birth" }, /* @__PURE__ */ React.createElement("input", { id: "sf-dob", type: "date", className: "input", value: f.dob, max: TODAY, onChange: up("dob") })), /* @__PURE__ */ React.createElement(Field, { label: "Campus" }, /* @__PURE__ */ React.createElement("select", { id: "sf-campus", className: "select", value: f.campus, onChange: (e) => setF({ ...f, campus: e.target.value, grade: gradesFor(e.target.value)[0] }) }, CAMPUSES.map((c) => /* @__PURE__ */ React.createElement("option", { key: c.id, value: c.id }, c.name)))), /* @__PURE__ */ React.createElement(Field, { label: "Class" }, /* @__PURE__ */ React.createElement("select", { id: "sf-grade", className: "select", value: f.grade, onChange: up("grade") }, grades.map((g) => /* @__PURE__ */ React.createElement("option", { key: g }, g)))), /* @__PURE__ */ React.createElement(Field, { label: "Parent / guardian" }, /* @__PURE__ */ React.createElement("input", { id: "sf-guardian", className: "input", value: f.guardian, onChange: up("guardian") })), /* @__PURE__ */ React.createElement(Field, { label: "Phone" }, /* @__PURE__ */ React.createElement("input", { id: "sf-phone", className: "input", value: f.phone, onChange: up("phone"), placeholder: "+263 77 123 4567" })), /* @__PURE__ */ React.createElement(Field, { label: "Home address", span: true }, /* @__PURE__ */ React.createElement("input", { id: "sf-address", className: "input", value: f.address, onChange: up("address") })), /* @__PURE__ */ React.createElement(Field, { label: "Scholarship percentage" }, /* @__PURE__ */ React.createElement("input", { id: "sf-scholarship", type: "number", min: 0, max: 100, step: 1, className: "input", value: f.scholarshipPercent, onChange: up("scholarshipPercent"), placeholder: "0" })), /* @__PURE__ */ React.createElement(Field, { label: "Status" }, /* @__PURE__ */ React.createElement("select", { id: "sf-status", className: "select", value: f.status, onChange: up("status") }, /* @__PURE__ */ React.createElement("option", null, "Active"), /* @__PURE__ */ React.createElement("option", null, "Inactive"))))
     );
   }
   function StudentProfile({ id, onClose }) {
     const { db, d, set, toast, go } = useApp();
-    const s = d.sById[id];
+    const confirmed = useConfirmedStudentChange(db, set);
+    const lastStudent = React.useRef(d.sById[id]);
+    if (d.sById[id]) lastStudent.current = d.sById[id];
+    const s = d.sById[id] || lastStudent.current;
     const [edit, setEdit] = useState2(false);
     const [del, setDel] = useState2(false);
     const adminOnly = window.__jcmSession?.role === "Admin";
@@ -1644,16 +1694,17 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const results = db.exams.filter((e) => e.marks[id] != null).sort((a, b) => b.date.localeCompare(a.date));
     const remove = () => {
       if (!adminOnly) return;
-      set((p) => {
+      confirmed.submit((p) => {
         const attendance = {};
         Object.keys(p.attendance).forEach((day) => {
           const { [id]: _x, ...rest } = p.attendance[day];
           attendance[day] = rest;
         });
         return { ...p, students: p.students.filter((x) => x.id !== id), attendance };
+      }, () => {
+        toast(s.name + " removed");
+        onClose();
       });
-      toast(s.name + " removed");
-      onClose();
     };
     const age = s.dob ? Math.floor((Date.now() - parse(s.dob).getTime()) / 315576e5) : null;
     return /* @__PURE__ */ React.createElement(Drawer, { onClose }, /* @__PURE__ */ React.createElement("div", { className: "dr-h" }, /* @__PURE__ */ React.createElement(Avatar, { name: s.name, size: 52 }), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", null, s.name), /* @__PURE__ */ React.createElement("span", { className: "mono" }, s.id), " · ", s.grade, " · ", campusName(s.campus)), /* @__PURE__ */ React.createElement("button", { className: "ib", onClick: onClose, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "x" }))), /* @__PURE__ */ React.createElement("div", { className: "dr-b" }, /* @__PURE__ */ React.createElement("div", { className: "dr-actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn sm", onClick: () => setEdit(true) }, /* @__PURE__ */ React.createElement(Icon, { name: "edit", size: 15 }), "Edit"), /* @__PURE__ */ React.createElement("button", { className: "btn sm ghost", onClick: () => {
