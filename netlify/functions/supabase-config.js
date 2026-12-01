@@ -1,9 +1,9 @@
 exports.handler = async () => {
-  const url = process.env.SUPABASE_URL || '';
+  const url = process.env.SUPABASE_URL || 'https://jzvzvvkruilfwohpcyva.supabase.co';
   const anonKey = process.env.SUPABASE_PUBLISHABLE_KEY
     || process.env.PUBLIC_SUPABASE_ANON_KEY
     || process.env.SUPABASE_ANON_KEY
-    || '';
+    || 'sb_publishable_JSETsTBV7FyR3bfi0S8j5A_HDoFJaYR';
 
   let validProjectUrl = false;
   try {
