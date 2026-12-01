@@ -9,3 +9,4 @@
 [functions."workbook-sync"]
   node_bundler = "esbuild"
   external_node_modules = ["exceljs"]
+  included_files = ["node_modules/**"]
