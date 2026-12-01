@@ -1,5 +1,9 @@
 const { handler: getSupabaseConfig } = require('./supabase-config');
+
 const SMS_TESTER_EMAIL = 'jcmprimaryschoolofficial@gmail.com';
+const SMSX_URL = 'https://portal.smsx.app/api/v3/sms/send';
+const MAX_RECIPIENTS = 100;
+const MAX_CONCURRENT_SENDS = 5;
 
 const respond = (statusCode, body) => ({
   statusCode,
@@ -9,6 +13,74 @@ const respond = (statusCode, body) => ({
   },
   body: JSON.stringify(body),
 });
+
+const getSupabaseUser = async (accessToken) => {
+  const configResponse = await getSupabaseConfig();
+  const config = JSON.parse(configResponse.body);
+  if (configResponse.statusCode !== 200 || !config.url || !config.anonKey) {
+    throw new Error(config.error || 'Supabase authentication is not configured.');
+  }
+
+  const response = await fetch(new URL('/auth/v1/user', config.url), {
+    headers: {
+      apikey: config.anonKey,
+      authorization: `Bearer ${accessToken}`,
+    },
+  });
+  if (!response.ok) return null;
+
+  const user = await response.json();
+  return user && typeof user === 'object' ? user : null;
+};
+
+const sendOne = async (recipient, message, token) => {
+  let response;
+  try {
+    response = await fetch(SMSX_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        recipient,
+        sender_id: 'JCM Schools',
+        type: 'plain',
+        message,
+      }),
+    });
+  } catch (error) {
+    console.error('Could not reach the SMSX service.', error);
+    return { recipient, status: 'failed', error: 'Could not reach the SMS provider.' };
+  }
+
+  const responseText = await response.text();
+  let responseBody = {};
+  if (responseText) {
+    try {
+      responseBody = JSON.parse(responseText);
+    } catch (error) {
+      console.error('SMSX returned a non-JSON response.', error);
+    }
+  }
+
+  if (!response.ok) {
+    console.error(`SMSX rejected a send request with HTTP ${response.status}.`);
+    return {
+      recipient,
+      status: 'failed',
+      error: typeof responseBody.message === 'string'
+        ? responseBody.message.slice(0, 200)
+        : `SMSX returned HTTP ${response.status}.`,
+    };
+  }
+
+  return {
+    recipient,
+    status: 'accepted',
+    providerId: responseBody.data?.uid || null,
+  };
+};
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
@@ -26,36 +98,15 @@ exports.handler = async (event) => {
     return respond(401, { error: 'Sign in with an administrator account to send an SMS.' });
   }
 
-  let supabaseConfig;
-  try {
-    const configResponse = await getSupabaseConfig();
-    supabaseConfig = JSON.parse(configResponse.body);
-    if (configResponse.statusCode !== 200 || !supabaseConfig.url || !supabaseConfig.anonKey) {
-      return respond(503, { error: supabaseConfig.error || 'Supabase authentication is not configured.' });
-    }
-  } catch (error) {
-    console.error('Could not load Supabase configuration for SMS authorization.', error);
-    return respond(503, { error: 'Supabase authentication is not configured.' });
-  }
-
   let user;
   try {
-    const authResponse = await fetch(new URL('/auth/v1/user', supabaseConfig.url), {
-      headers: {
-        apikey: supabaseConfig.anonKey,
-        authorization: `Bearer ${accessToken}`,
-      },
-    });
-    if (!authResponse.ok) {
-      return respond(401, { error: 'Your sign-in session is invalid or expired.' });
-    }
-    user = await authResponse.json();
-    if (!user || typeof user !== 'object') {
-      return respond(401, { error: 'Your sign-in session is invalid or expired.' });
-    }
+    user = await getSupabaseUser(accessToken);
   } catch (error) {
     console.error('Could not verify the Supabase session for SMS sending.', error);
-    return respond(502, { error: 'Could not verify your sign-in session. Try again.' });
+    return respond(503, { error: 'Could not verify your sign-in session. Try again.' });
+  }
+  if (!user) {
+    return respond(401, { error: 'Your sign-in session is invalid or expired.' });
   }
 
   const isAdmin = user.app_metadata?.role === 'Admin';
@@ -75,43 +126,47 @@ exports.handler = async (event) => {
     return respond(400, { error: 'Provide a valid JSON request body.' });
   }
 
-  const recipientInput = typeof payload.recipient === 'string' ? payload.recipient.trim() : '';
-  const recipient = /^\+?[\d\s().-]+$/.test(recipientInput)
-    ? recipientInput.replace(/\D/g, '')
-    : '';
-  const message = typeof payload.message === 'string' ? payload.message.trim() : '';
-
-  if (!/^[1-9]\d{7,14}$/.test(recipient)) {
-    return respond(400, { error: 'Enter a valid international phone number with country code.' });
+  const isBatch = Array.isArray(payload.recipients);
+  const recipientInputs = isBatch ? payload.recipients : [payload.recipient];
+  if (recipientInputs.length < 1 || recipientInputs.length > MAX_RECIPIENTS) {
+    return respond(400, { error: `Send to between 1 and ${MAX_RECIPIENTS} recipients at a time.` });
   }
+
+  const recipients = [...new Set(recipientInputs.map((input) => {
+    const value = typeof input === 'string' ? input.trim() : '';
+    return /^\+?[\d\s().-]+$/.test(value) ? value.replace(/\D/g, '') : '';
+  }))];
+  if (recipients.length < 1 || recipients.some((recipient) => !/^[1-9]\d{7,14}$/.test(recipient))) {
+    return respond(400, { error: 'Enter valid international phone numbers with country codes.' });
+  }
+
+  const message = typeof payload.message === 'string' ? payload.message.trim() : '';
   if (!message || message.length > 1000) {
     return respond(400, { error: 'Enter a message between 1 and 1000 characters.' });
   }
 
-  let smsResponse;
-  try {
-    smsResponse = await fetch('https://portal.smsx.app/api/v3/sms/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        recipient,
-        sender_id: 'JCM Schools',
-        type: 'plain',
-        message,
-      }),
-    });
-  } catch (error) {
-    console.error('Could not reach the SMSX service.', error);
-    return respond(502, { error: 'Could not reach the SMS provider. Try again.' });
+  const results = new Array(recipients.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= recipients.length) return;
+      results[index] = await sendOne(recipients[index], message, token);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_SENDS, recipients.length) }, worker));
+
+  if (!isBatch) {
+    if (results[0].status !== 'accepted') return respond(502, { error: results[0].error });
+    return respond(200, { ok: true });
   }
 
-  if (!smsResponse.ok) {
-    console.error(`SMSX rejected the send request with HTTP ${smsResponse.status}.`);
-    return respond(502, { error: `The SMS provider rejected the request (HTTP ${smsResponse.status}).` });
-  }
-
-  return respond(200, { ok: true });
+  const acceptedCount = results.filter((result) => result.status === 'accepted').length;
+  return respond(200, {
+    ok: acceptedCount === results.length,
+    total: results.length,
+    acceptedCount,
+    failedCount: results.length - acceptedCount,
+    results,
+  });
 };

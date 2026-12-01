@@ -1993,7 +1993,7 @@ Amount: ${money(p.amount)}`;
     "Exam timetable": ["Exam timetable", "The exam timetable is now available. Learners must bring their exam numbers and stationery to every paper."],
     "Parents meeting": ["Parents’ meeting", "Dear parent, you are invited to a parents’ meeting to discuss your child’s progress this term. Please confirm your attendance with the school office."]
   };
-  function Communication() {
+  function CommunicationLegacy() {
     const { db, d, set, toast } = useApp();
     const [aud, setAud] = useState3("all");
     const [channel, setChannel] = useState3("SMS");
@@ -2030,6 +2030,241 @@ Amount: ${money(p.amount)}`;
       setSubject(TEMPLATES[e.target.value][0]);
       setBody(TEMPLATES[e.target.value][1]);
     } }, Object.keys(TEMPLATES).map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, t || "None")))), /* @__PURE__ */ React.createElement(Field, { label: "Subject" }, /* @__PURE__ */ React.createElement("input", { id: "msg-subject", className: "input", value: subject, onChange: (e) => setSubject(e.target.value) })), /* @__PURE__ */ React.createElement(Field, { label: "Message", hint: channel === "SMS" ? `${body.length} characters · ${segs} SMS ${segs === 1 ? "part" : "parts"}` : `${body.length} characters` }, /* @__PURE__ */ React.createElement("textarea", { id: "msg-body", className: "textarea", rows: 6, value: body, onChange: (e) => setBody(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "form-f" }, /* @__PURE__ */ React.createElement("div", { className: "grow" }), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !subject.trim() || !body.trim() || cur[2] === 0, onClick: send }, /* @__PURE__ */ React.createElement(Icon, { name: "send", size: 16 }), "Send to ", cur[2])), /* @__PURE__ */ React.createElement("p", { className: "p-s muted-s note-box" }, "No SMS or email gateway is connected to this prototype. Sending records the message in the log; nothing is delivered."))), view && /* @__PURE__ */ React.createElement(Modal, { title: view.subject, onClose: () => setView(null), footer: /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setView(null) }, "Close") }, /* @__PURE__ */ React.createElement("p", { className: "p-s muted-s" }, view.channel, " to ", view.audience, " · ", view.recipients, " ", view.recipients === 1 ? "recipient" : "recipients", " · ", fmtDate(view.date)), /* @__PURE__ */ React.createElement("p", { className: "msg-full" }, view.body)));
+  }
+
+  function Communication() {
+    const { db, d, set, toast } = useApp();
+    const [aud, setAud] = useState3("all");
+    const [channel, setChannel] = useState3("SMS");
+    const [tpl, setTpl] = useState3("");
+    const [subject, setSubject] = useState3("");
+    const [body, setBody] = useState3("");
+    const [manualRecipient, setManualRecipient] = useState3("");
+    const [view, setView] = useState3(null);
+    const [sending, setSending] = useState3(false);
+    const [sendError, setSendError] = useState3("");
+    const [sendNotice, setSendNotice] = useState3("");
+    const groups = useMemo2(() => {
+      const options = [
+        { key: "all", label: "All parents", contacts: d.active },
+        { key: "owing", label: "Parents with fee balances", contacts: d.owing }
+      ];
+      CAMPUSES.forEach((campus) => {
+        const contacts = d.active.filter((student) => student.campus === campus.id);
+        if (contacts.length) options.push({ key: "campus:" + campus.id, label: campus.name + " parents", contacts });
+      });
+      ALL_GRADES.forEach((grade) => {
+        const contacts = d.active.filter((student) => student.grade === grade);
+        if (contacts.length) options.push({ key: "grade:" + grade, label: grade + " parents", contacts });
+      });
+      options.push({ key: "staff", label: "All staff", contacts: d.staff.filter((staff) => staff.status !== "Inactive") });
+      return options;
+    }, [d]);
+    const normalizeTarget = (value) => {
+      const target = String(value || "").trim();
+      if (channel === "Email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target) ? target.toLowerCase() : "";
+      if (!/^\+?[\d\s().-]+$/.test(target)) return "";
+      const digits = target.replace(/\D/g, "");
+      return /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
+    };
+    const contactsFor = (group) => {
+      const targets = new Map();
+      (group?.contacts || []).forEach((contact) => {
+        const address = channel === "Email"
+          ? contact.guardianEmail || contact.email
+          : contact.phone;
+        const recipient = normalizeTarget(address);
+        if (recipient && !targets.has(recipient)) {
+          targets.set(recipient, {
+            recipient,
+            name: contact.guardian || contact.name || contact.role || recipient
+          });
+        }
+      });
+      return [...targets.values()];
+    };
+    const currentGroup = groups.find((group) => group.key === aud) || groups[0];
+    const targets = aud === "manual"
+      ? (normalizeTarget(manualRecipient) ? [{ recipient: normalizeTarget(manualRecipient), name: manualRecipient.trim() }] : [])
+      : contactsFor(currentGroup);
+    const channelReady = channel === "SMS";
+    const saveLog = (results) => {
+      const acceptedCount = results.filter((result) => result.status === "accepted").length;
+      const status = acceptedCount === results.length ? "Accepted" : acceptedCount ? "Partial" : "Failed";
+      const log = {
+        date: TODAY,
+        time: new Date().toISOString(),
+        channel,
+        audience: aud === "manual" ? "Manual recipient" : currentGroup.label,
+        subject: subject.trim() || `${channel} message`,
+        body: body.trim(),
+        recipients: results.length,
+        accepted: acceptedCount,
+        failed: results.length - acceptedCount,
+        status,
+        recipientDetails: results
+      };
+      set((previous) => ({
+        ...previous,
+        messages: [...previous.messages, { ...log, id: nextId(previous.messages, "MSG", 3) }]
+      }));
+      if (acceptedCount === results.length) {
+        setSendNotice(`SMS accepted by the provider for ${acceptedCount} ${acceptedCount === 1 ? "recipient" : "recipients"}.`);
+        toast(`SMS accepted for ${acceptedCount} ${acceptedCount === 1 ? "recipient" : "recipients"}`);
+      } else {
+        const message = `SMS result: ${acceptedCount} accepted, ${results.length - acceptedCount} failed. See the communication log.`;
+        setSendError(message);
+        toast(message);
+      }
+    };
+    const send = async () => {
+      if (!channelReady || sending || !body.trim() || targets.length === 0 || targets.length > 100) return;
+      setSending(true);
+      setSendError("");
+      setSendNotice("");
+      try {
+        const status = await window.jcmSupabaseReady;
+        if (!status?.enabled) throw new Error(status?.reason || "SMS requires a signed-in Supabase account.");
+        const { data, error: sessionError } = await status.client.auth.getSession();
+        if (sessionError) throw sessionError;
+        const accessToken = data?.session?.access_token;
+        if (!accessToken) throw new Error("Your session has expired. Sign in again before sending.");
+        const response = await fetch("/.netlify/functions/send-sms", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ recipients: targets.map((target) => target.recipient), message: body.trim() })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `SMS sending failed (${response.status}).`);
+        const outcomes = Array.isArray(result.results)
+          ? result.results
+          : targets.map((target) => ({ recipient: target.recipient, status: result.ok ? "accepted" : "failed", error: result.error }));
+        const names = new Map(targets.map((target) => [target.recipient, target.name]));
+        saveLog(outcomes.map((outcome) => ({
+          recipient: outcome.recipient,
+          name: names.get(outcome.recipient) || outcome.recipient,
+          status: outcome.status,
+          providerId: outcome.providerId || null,
+          error: outcome.error || ""
+        })));
+        setBody("");
+        setSubject("");
+        setTpl("");
+      } catch (error) {
+        setSendError(error.message || "SMS could not be sent.");
+        saveLog(targets.map((target) => ({
+          recipient: target.recipient,
+          name: target.name,
+          status: "failed",
+          error: error.message || "SMS could not be sent."
+        })));
+      } finally {
+        setSending(false);
+      }
+    };
+    const list = [...db.messages].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    const { rows, pager } = usePaged(list, 8);
+    const segs = Math.max(1, Math.ceil(body.length / 160));
+    return React.createElement(React.Fragment, null,
+      React.createElement(PageHead, { title: "Communication", sub: "Send messages and review the shared communication log" }),
+      React.createElement("div", { className: "grid-main" },
+        React.createElement("section", { className: "card flush" },
+          React.createElement("div", { className: "card-h pad" }, React.createElement("h2", null, "Communication log")),
+          rows.length === 0
+            ? React.createElement(Empty, { icon: "communication", title: "No messages yet" })
+            : React.createElement("ul", { className: "msgs" }, rows.map((message) =>
+              React.createElement("li", { key: message.id },
+                React.createElement("button", { onClick: () => setView(message) },
+                  React.createElement("span", { className: "m-top" },
+                    React.createElement("b", null, message.subject || `${message.channel} message`),
+                    React.createElement(Pill, { tone: message.status === "Failed" ? "crit" : message.status === "Partial" ? "warn" : "info" }, message.channel)),
+                  React.createElement("span", { className: "m-sub" },
+                    message.audience, " · ", message.recipients, " ", message.recipients === 1 ? "recipient" : "recipients", " · ", fmtShort(message.date),
+                    message.status ? ` · ${message.status}` : ""),
+                  React.createElement("span", { className: "m-body" }, message.body)
+                )
+              )
+            )),
+          pager
+        ),
+        React.createElement("section", { className: "card" },
+          React.createElement("div", { className: "card-h" }, React.createElement("h2", null, "New message")),
+          React.createElement("div", { className: "form one" },
+            React.createElement(Field, { label: "To" },
+              React.createElement("select", { id: "msg-aud", className: "select", value: aud, onChange: (event) => setAud(event.target.value) },
+                groups.map((group) => React.createElement("option", { key: group.key, value: group.key },
+                  `${group.label} (${contactsFor(group).length})`)),
+                React.createElement("option", { value: "manual" }, "Add phone number or email address")
+              )
+            ),
+            aud === "manual" && React.createElement(Field, { label: channel === "Email" ? "Email address" : "Phone number" },
+              React.createElement("input", {
+                id: "msg-recipient",
+                className: "input",
+                type: channel === "Email" ? "email" : "tel",
+                inputMode: channel === "Email" ? "email" : "tel",
+                value: manualRecipient,
+                onChange: (event) => setManualRecipient(event.target.value),
+                placeholder: channel === "Email" ? "parent@example.com" : "+263 77 123 4567"
+              })
+            ),
+            React.createElement(Field, { label: "Channel" },
+              React.createElement("select", { id: "msg-channel", className: "select", value: channel, onChange: (event) => setChannel(event.target.value) },
+                ["SMS", "WhatsApp", "Email"].map((item) => React.createElement("option", { key: item, value: item }, item))
+              )
+            ),
+            React.createElement(Field, { label: "Start from a template" },
+              React.createElement("select", { id: "msg-tpl", className: "select", value: tpl, onChange: (event) => {
+                setTpl(event.target.value);
+                setSubject(TEMPLATES[event.target.value][0]);
+                setBody(TEMPLATES[event.target.value][1]);
+              } }, Object.keys(TEMPLATES).map((item) => React.createElement("option", { key: item, value: item }, item || "None")))
+            ),
+            React.createElement(Field, { label: "Subject" },
+              React.createElement("input", { id: "msg-subject", className: "input", value: subject, onChange: (event) => setSubject(event.target.value) })
+            ),
+            React.createElement(Field, { label: "Message", hint: channel === "SMS" ? `${body.length} characters · ${segs} SMS ${segs === 1 ? "part" : "parts"}` : `${body.length} characters` },
+              React.createElement("textarea", { id: "msg-body", className: "textarea", rows: 6, value: body, onChange: (event) => setBody(event.target.value) })
+            )
+          ),
+          React.createElement("div", { className: "form-f" },
+            React.createElement("span", { className: "grow" }),
+            React.createElement("button", { className: "btn", disabled: !channelReady || sending || !body.trim() || targets.length === 0 || targets.length > 100, onClick: send },
+              React.createElement(Icon, { name: "send", size: 16 }),
+              sending ? "Sending…" : channelReady ? `Send SMS to ${targets.length}` : `Send ${channel} (setup required)`
+            )
+          ),
+          sendError && React.createElement("p", { className: "p-s", role: "alert", style: { color: "var(--danger, #bd3e38)" } }, sendError),
+          sendNotice && React.createElement("p", { className: "p-s", role: "status" }, sendNotice),
+          targets.length > 100
+            ? React.createElement("p", { className: "p-s muted-s note-box" }, "A single SMS send is limited to 100 unique recipients. Choose a smaller campus or class group.")
+            : !channelReady
+              ? React.createElement("p", { className: "p-s muted-s note-box" }, `${channel} delivery is not configured yet. Add the provider integration and private Netlify credentials before sending.`)
+              : aud === "manual" && targets.length === 0
+                ? React.createElement("p", { className: "p-s muted-s note-box" }, channel === "Email" ? "Enter a valid email address." : "Enter a valid international phone number, including country code.")
+              : channel === "Email" && aud !== "manual" && targets.length === 0
+                ? React.createElement("p", { className: "p-s muted-s note-box" }, "No email addresses are saved for this group yet.")
+                : React.createElement("p", { className: "p-s muted-s note-box" }, "SMS messages are submitted individually through SMSX. Each accepted or failed recipient is saved to the shared Supabase communication log.")
+        )
+      ),
+      view && React.createElement(Modal, {
+        title: view.subject || `${view.channel} message`,
+        onClose: () => setView(null),
+        footer: React.createElement("button", { className: "btn", onClick: () => setView(null) }, "Close")
+      },
+      React.createElement("p", { className: "p-s muted-s" },
+        view.channel, " to ", view.audience, " · ", view.recipients, " ", view.recipients === 1 ? "recipient" : "recipients", " · ", fmtDate(view.date),
+        view.status ? ` · ${view.status}` : ""),
+      React.createElement("p", { className: "msg-full" }, view.body),
+      view.recipientDetails?.length > 0 && React.createElement("ul", { className: "msgs" },
+        view.recipientDetails.map((recipient, index) => React.createElement("li", { key: `${recipient.recipient}-${index}` },
+          React.createElement("span", { className: "m-top" },
+            React.createElement("b", null, recipient.name || recipient.recipient),
+            React.createElement(Pill, { tone: recipient.status === "accepted" ? "good" : "crit" }, recipient.status)),
+          recipient.error && React.createElement("span", { className: "m-sub" }, recipient.error)
+        ))
+      ))
+    );
   }
 
   // src/pages3.jsx
