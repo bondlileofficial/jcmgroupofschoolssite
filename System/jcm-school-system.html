@@ -221,8 +221,8 @@ h1, h2, h3, h4, p, ul, dl, dd { margin: 0; }
 .top .select { width: auto; max-width: 100%; }
 .admin { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; font-size: 13px; }
 .admin span { padding-right: 6px; }
-#jcm-access, #jcm-logout { width: auto; min-width: 108px; height: 38px; padding: 0 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
-#jcm-access:hover, #jcm-logout:hover { background: var(--surface-2); color: var(--ink); }
+#jcm-access, #jcm-logout, #jcm-send-sms { width: auto; min-width: 108px; height: 38px; padding: 0 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
+#jcm-access:hover, #jcm-logout:hover, #jcm-send-sms:hover { background: var(--surface-2); color: var(--ink); }
 
 /* page head */
 .page-h { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -488,7 +488,7 @@ small.sub { display: block; color: var(--ink-3); font-size: 12px; }
   .kpi-t b { font-size: 22px; }
   .top .select { flex: 1; }
   .top { gap: 8px; }
-  #jcm-access, #jcm-logout { flex: 1 1 120px; min-width: 0; justify-content: center; }
+  #jcm-access, #jcm-logout, #jcm-send-sms { flex: 1 1 120px; min-width: 0; justify-content: center; }
   .report-controls .form { gap: 12px; }
   .report-controls .form-f { width: 100%; }
   .report-controls .form-f .btn { flex: 1 1 140px; justify-content: center; }
@@ -2658,7 +2658,7 @@ Amount: ${money(p.amount)}`;
 <style>
   #jcm-login{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:linear-gradient(135deg,#102f29,#176b53);font-family:var(--font,system-ui,sans-serif)}
   #jcm-login[hidden]{display:none}.jcm-login-card{width:min(420px,92vw);padding:34px;background:#fff;border-radius:18px;box-shadow:0 24px 80px #051b1470}.jcm-login-card h1{margin:8px 0}.jcm-login-card p{color:#68776f}.jcm-login-card label{display:block;margin:16px 0 6px;font-size:13px;font-weight:700}.jcm-login-card input{display:block;width:100%;padding:12px;border:1px solid #dce7e1;border-radius:8px;margin-top:6px}.jcm-login-card button{width:100%;padding:12px;border:0;border-radius:8px;background:#176b53;color:#fff;font-weight:700;margin-top:14px;cursor:pointer}.jcm-login-error{color:#bd3e38!important;min-height:18px;font-size:13px}
-  .jcm-secondary{background:#fff!important;color:#176b53!important;border:1px solid #176b53!important}.jcm-login-links{display:flex;gap:12px}.jcm-login-links button{background:none!important;color:#176b53!important;padding:4px!important;font-size:12px;text-decoration:underline}.jcm-google-btn{display:flex;justify-content:center;min-height:40px;margin:12px 0}.jcm-password-wrap{position:relative}.jcm-password-wrap input{padding-right:42px}.jcm-eye{position:absolute!important;right:5px;top:1px;width:34px!important;background:transparent!important;color:#176b53!important;padding:8px!important;margin:0!important}.jcm-auth-panel{position:fixed;inset:0;z-index:10000;background:#0008;display:grid;place-items:center;padding:20px}.jcm-auth-box{background:#fff;border-radius:16px;padding:26px;width:min(560px,96vw);max-height:90vh;overflow:auto}.jcm-auth-box h2{margin-top:0}.jcm-auth-box .jcm-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.jcm-auth-box label{font-size:12px;font-weight:700}.jcm-auth-box input,.jcm-auth-box select{display:block;width:100%;padding:10px;margin-top:5px;border:1px solid #dce7e1;border-radius:7px}.jcm-auth-actions{display:flex;gap:10px;margin-top:18px}.jcm-auth-actions button{flex:1;padding:10px;border:0;border-radius:7px;background:#176b53;color:#fff;font-weight:700;cursor:pointer}.jcm-request{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid #e7eee9}.jcm-request button{padding:6px 9px;border:0;border-radius:6px;cursor:pointer}.jcm-approve{background:#176b53;color:#fff}.jcm-deny{background:#f2dddd;color:#9c2727}
+  .jcm-secondary{background:#fff!important;color:#176b53!important;border:1px solid #176b53!important}.jcm-login-links{display:flex;gap:12px}.jcm-login-links button{background:none!important;color:#176b53!important;padding:4px!important;font-size:12px;text-decoration:underline}.jcm-google-btn{display:flex;justify-content:center;min-height:40px;margin:12px 0}.jcm-password-wrap{position:relative}.jcm-password-wrap input{padding-right:42px}.jcm-eye{position:absolute!important;right:5px;top:1px;width:34px!important;background:transparent!important;color:#176b53!important;padding:8px!important;margin:0!important}.jcm-auth-panel{position:fixed;inset:0;z-index:10000;background:#0008;display:grid;place-items:center;padding:20px}.jcm-auth-box{background:#fff;border-radius:16px;padding:26px;width:min(560px,96vw);max-height:90vh;overflow:auto}.jcm-auth-box h2{margin-top:0}.jcm-auth-box .jcm-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.jcm-auth-box label{font-size:12px;font-weight:700}  .jcm-auth-box input,.jcm-auth-box select,.jcm-auth-box textarea{display:block;width:100%;padding:10px;margin-top:5px;border:1px solid #dce7e1;border-radius:7px}.jcm-auth-box textarea{min-height:110px;resize:vertical}.jcm-auth-actions{display:flex;gap:10px;margin-top:18px}.jcm-auth-actions button{flex:1;padding:10px;border:0;border-radius:7px;background:#176b53;color:#fff;font-weight:700;cursor:pointer}.jcm-request{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid #e7eee9}.jcm-request button{padding:6px 9px;border:0;border-radius:6px;cursor:pointer}.jcm-approve{background:#176b53;color:#fff}.jcm-deny{background:#f2dddd;color:#9c2727}
 .fee-payment-row{display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}.fee-payment-row:last-child{border-bottom:0}.fee-payment-row .input{width:125px}.fee-payment-row .input[type=number]{width:90px}.fee-payments{min-width:430px}.fee-table{min-width:1480px}.fee-table tbody tr.fee-band-grey td{background:rgba(107,119,137,.10)}.fee-table tbody tr.fee-band-navy td{background:rgba(10,31,77,.08)}.fee-table tbody tr.fee-learner-row:hover td{background:rgba(42,120,214,.12)}.fee-table td{vertical-align:top}.fee-editor-row td{background:var(--surface-2)!important;border-top:1px dashed var(--line-2)}.fee-editor{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end;padding:16px 20px}.fee-editor-actions{display:flex;gap:8px;align-items:center}.fees-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}.fees-kpis .kpi small{min-height:30px}.fee-panel .card-h{align-items:flex-start}.fee-panel .card-h h2{margin-bottom:4px}@media(max-width:1200px){.fees-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.fee-editor{grid-template-columns:1fr 1fr}.fee-editor-actions{grid-column:1/-1}}@media(max-width:900px){.fee-payment-row{align-items:flex-start;flex-direction:column}.fee-payments{min-width:300px}.fee-editor{grid-template-columns:1fr}.fee-editor-actions{grid-column:auto}.fees-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .database-loading{min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink)}.database-loading-card{display:grid;gap:8px;padding:28px 34px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow)}.database-loading-card span{color:var(--ink-3);font-size:13px}
 </style>
@@ -2670,7 +2670,6 @@ Amount: ${money(p.amount)}`;
     <label>Username<input id="jcm-user" required autocomplete="username" placeholder="Email address"></label>
     <label>Password<div class="jcm-password-wrap"><input id="jcm-pass" required type="password" autocomplete="current-password" placeholder="Password"><button type="button" class="jcm-eye" data-eye="jcm-pass" aria-label="Show password">◉</button></div></label>
     <button type="submit">Sign in to dashboard</button>
-       <button type="submit">message</button>
     <div id="jcm-google-btn" class="jcm-google-btn" aria-label="Continue with Google"></div>
     <div class="jcm-login-links"><button type="button" id="jcm-signup-link">Create an account</button><button type="button" id="jcm-reset-link">Reset password</button></div>
     <p id="jcm-login-error" class="jcm-login-error"></p>
@@ -2781,7 +2780,7 @@ Amount: ${money(p.amount)}`;
       apply({
         username: metadata.username || user.email,
         email: user.email,
-        role: metadata.role || "Student",
+        role: user.app_metadata?.role || metadata.role || "Student",
         campus: metadata.campus || metadata.school || "primary",
         className: metadata.className || "",
         name: metadata.name || user.email,
@@ -2809,6 +2808,7 @@ Amount: ${money(p.amount)}`;
     const welcome = document.querySelector(".welcome em"); if (welcome && welcome.textContent !== a.role) welcome.textContent = a.role;
     if (!document.getElementById("jcm-logout")) { const b = document.createElement("button"); b.id = "jcm-logout"; b.className = "ib"; b.textContent = "Sign out"; b.title = "Sign out"; b.onclick = window.jcmLogout; document.querySelector(".top")?.appendChild(b); }
     if (a.role === "Admin" && !document.getElementById("jcm-access")) { const b = document.createElement("button"); b.id = "jcm-access"; b.className = "ib"; b.textContent = "Access requests"; b.onclick = showAccessPanel; document.querySelector(".top")?.appendChild(b); }
+    if (a.role === "Admin" && !document.getElementById("jcm-send-sms")) { const b = document.createElement("button"); b.id = "jcm-send-sms"; b.className = "ib"; b.textContent = "Send SMS"; b.onclick = showSmsPanel; document.querySelector(".top")?.appendChild(b); }
     if (a.role === "Director" && !window.__jcmReadonlyObserver) { window.__jcmReadonlyObserver = new MutationObserver(() => decorate()); window.__jcmReadonlyObserver.observe(document.querySelector("main") || document.body, { childList: true, subtree: true }); }
   };
   const apply = (account, username) => { window.__jcmSession = { ...account, username }; sessionStorage.setItem("jcm-session", JSON.stringify(window.__jcmSession)); modal.hidden = true; const select = document.getElementById("campus-filter"); if (select) { select.value = account.campus; select.dispatchEvent(new Event("change", { bubbles: true })); } setTimeout(decorate, 50); setTimeout(decorate, 400); };
@@ -2836,7 +2836,7 @@ Amount: ${money(p.amount)}`;
     }
     await window.jcmRefreshSharedState();
     const metadata = user.user_metadata || {};
-    apply({ username: metadata.username || user.email, email: user.email, role: metadata.role || "Student", campus: metadata.campus || metadata.school || "primary", className: metadata.className || "", name: metadata.name || user.email, approved: true }, metadata.username || user.email);
+    apply({ username: metadata.username || user.email, email: user.email, role: user.app_metadata?.role || metadata.role || "Student", campus: metadata.campus || metadata.school || "primary", className: metadata.className || "", name: metadata.name || user.email, approved: true }, metadata.username || user.email);
   }).catch((error) => {
     console.warn("Supabase session restore failed", error);
     sessionStorage.removeItem("jcm-session");
@@ -2869,7 +2869,7 @@ Amount: ${money(p.amount)}`;
         apply({
           username: metadata.username || email,
           email,
-          role: metadata.role || "Student",
+          role: user.app_metadata?.role || metadata.role || "Student",
           campus: metadata.campus || metadata.school || "primary",
           className: metadata.className || "",
           name: metadata.name || email,
@@ -2982,9 +2982,46 @@ Amount: ${money(p.amount)}`;
       error.textContent = "If that email belongs to an account, a password-reset link is on its way.";
     };
   };
+  function showSmsPanel() {
+    if (window.__jcmSession?.role !== "Admin") return;
+    const p = authBox("Send an SMS", `<p>Send a message through SMSX using the JCM Schools sender ID.</p><form id="sms-form"><label>Recipient phone<input id="sms-recipient" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="263771234567" required></label><label>Message<textarea id="sms-message" maxlength="1000" required></textarea></label><div class="jcm-auth-actions"><button type="button" id="sms-cancel">Cancel</button><button type="submit" id="sms-submit">Send SMS</button></div><p id="sms-error" class="jcm-login-error" role="alert"></p></form>`);
+    const form = p.querySelector("#sms-form");
+    const submit = p.querySelector("#sms-submit");
+    const smsError = p.querySelector("#sms-error");
+    p.querySelector("#sms-cancel").onclick = closeAuth;
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      smsError.textContent = "";
+      submit.disabled = true;
+      try {
+        const status = await window.jcmSupabaseReady;
+        if (!status?.enabled) throw new Error(status?.reason || "SMS sending requires Supabase sign-in.");
+        const { data, error: sessionError } = await status.client.auth.getSession();
+        if (sessionError) throw sessionError;
+        const accessToken = data?.session?.access_token;
+        if (!accessToken) throw new Error("Your session has expired. Sign in again before sending an SMS.");
+        const response = await fetch("/.netlify/functions/send-sms", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({
+            recipient: p.querySelector("#sms-recipient").value.trim(),
+            message: p.querySelector("#sms-message").value.trim()
+          })
+        });
+        const result = await response.json();
+        if (!response.ok || result.ok !== true) throw new Error(result.error || `SMS sending failed (${response.status}).`);
+        closeAuth();
+        window.jcmShowSyncNotice?.("SMS sent successfully.", "success");
+      } catch (sendError) {
+        smsError.textContent = sendError.message || "SMS could not be sent.";
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
   function showAccessPanel() { const requests = readJson(REQUEST_KEY, []); const p = authBox("Account approvals", `<p>Approve only people whose identity and campus/class have been verified.</p><div id="jcm-requests">${requests.filter((r) => r.status === "Pending").map((r) => `<div class="jcm-request"><span><b>${r.username || "Username not supplied"}</b> · ${r.name}<br><small>${r.email} · ${r.role} · ${r.campus} · ${r.className}</small></span><span><button class="jcm-approve" data-approve="${r.id}">Approve</button> <button class="jcm-deny" data-deny="${r.id}">Decline</button></span></div>`).join("") || "<p>No pending requests.</p>"}</div><div class="jcm-auth-actions"><button type="button" id="jcm-close-access">Close</button></div>`); p.querySelector("#jcm-close-access").onclick = closeAuth; p.querySelectorAll("[data-approve]").forEach((b) => b.onclick = () => decideRequest(b.dataset.approve, true)); p.querySelectorAll("[data-deny]").forEach((b) => b.onclick = () => decideRequest(b.dataset.deny, false)); }
   function decideRequest(id, approve) { const requests = readJson(REQUEST_KEY, []), r = requests.find((x) => x.id === id); if (!r) return; r.status = approve ? "Approved" : "Declined"; if (approve) { const username = normalizeUsername(r.username || r.email); accounts[username] = { username: r.username || username, role: r.role, campus: r.campus, className: r.className, name: r.name, email: r.email, approved: true }; } localStorage.setItem(REQUEST_KEY, JSON.stringify(requests)); localStorage.setItem(ACCOUNT_KEY, JSON.stringify(accounts)); showAccessPanel(); }
-  window.jcmLogout = () => { window.jcmSupabase?.signOut(); sessionStorage.removeItem("jcm-session"); window.__jcmSession = null; modal.hidden = false; document.getElementById("jcm-logout")?.remove(); document.getElementById("jcm-access")?.remove(); };
+  window.jcmLogout = () => { window.jcmSupabase?.signOut(); sessionStorage.removeItem("jcm-session"); window.__jcmSession = null; modal.hidden = false; document.getElementById("jcm-logout")?.remove(); document.getElementById("jcm-access")?.remove(); document.getElementById("jcm-send-sms")?.remove(); };
   setInterval(decorate, 1000);
 })();
 </script>
