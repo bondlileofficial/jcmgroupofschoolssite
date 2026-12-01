@@ -1,4 +1,5 @@
 const { handler: getSupabaseConfig } = require('./supabase-config');
+const SMS_TESTER_EMAIL = 'jcmprimaryschoolofficial@gmail.com';
 
 const respond = (statusCode, body) => ({
   statusCode,
@@ -57,8 +58,11 @@ exports.handler = async (event) => {
     return respond(502, { error: 'Could not verify your sign-in session. Try again.' });
   }
 
-  if (user.app_metadata?.role !== 'Admin') {
-    return respond(403, { error: 'Only administrators can send SMS messages.' });
+  const isAdmin = user.app_metadata?.role === 'Admin';
+  const isSmsTester = typeof user.email === 'string'
+    && user.email.trim().toLowerCase() === SMS_TESTER_EMAIL;
+  if (!isAdmin && !isSmsTester) {
+    return respond(403, { error: 'Only administrators or the approved SMS tester can send messages.' });
   }
 
   let payload;

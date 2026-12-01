@@ -2808,7 +2808,7 @@ Amount: ${money(p.amount)}`;
     const welcome = document.querySelector(".welcome em"); if (welcome && welcome.textContent !== a.role) welcome.textContent = a.role;
     if (!document.getElementById("jcm-logout")) { const b = document.createElement("button"); b.id = "jcm-logout"; b.className = "ib"; b.textContent = "Sign out"; b.title = "Sign out"; b.onclick = window.jcmLogout; document.querySelector(".top")?.appendChild(b); }
     if (a.role === "Admin" && !document.getElementById("jcm-access")) { const b = document.createElement("button"); b.id = "jcm-access"; b.className = "ib"; b.textContent = "Access requests"; b.onclick = showAccessPanel; document.querySelector(".top")?.appendChild(b); }
-    if (a.role === "Admin" && !document.getElementById("jcm-send-sms")) { const b = document.createElement("button"); b.id = "jcm-send-sms"; b.className = "ib"; b.textContent = "Send SMS"; b.onclick = showSmsPanel; document.querySelector(".top")?.appendChild(b); }
+    if ((a.role === "Admin" || a.email?.trim().toLowerCase() === "jcmprimaryschoolofficial@gmail.com") && !document.getElementById("jcm-send-sms")) { const b = document.createElement("button"); b.id = "jcm-send-sms"; b.className = "ib"; b.textContent = "Send SMS"; b.onclick = showSmsPanel; document.querySelector(".top")?.appendChild(b); }
     if (a.role === "Director" && !window.__jcmReadonlyObserver) { window.__jcmReadonlyObserver = new MutationObserver(() => decorate()); window.__jcmReadonlyObserver.observe(document.querySelector("main") || document.body, { childList: true, subtree: true }); }
   };
   const apply = (account, username) => { window.__jcmSession = { ...account, username }; sessionStorage.setItem("jcm-session", JSON.stringify(window.__jcmSession)); modal.hidden = true; const select = document.getElementById("campus-filter"); if (select) { select.value = account.campus; select.dispatchEvent(new Event("change", { bubbles: true })); } setTimeout(decorate, 50); setTimeout(decorate, 400); };
@@ -2983,7 +2983,8 @@ Amount: ${money(p.amount)}`;
     };
   };
   function showSmsPanel() {
-    if (window.__jcmSession?.role !== "Admin") return;
+    const account = window.__jcmSession;
+    if (!account || (account.role !== "Admin" && account.email?.trim().toLowerCase() !== "jcmprimaryschoolofficial@gmail.com")) return;
     const p = authBox("Send an SMS", `<p>Send a message through SMSX using the JCM Schools sender ID.</p><form id="sms-form"><label>Recipient phone<input id="sms-recipient" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="263771234567" required></label><label>Message<textarea id="sms-message" maxlength="1000" required></textarea></label><div class="jcm-auth-actions"><button type="button" id="sms-cancel">Cancel</button><button type="submit" id="sms-submit">Send SMS</button></div><p id="sms-error" class="jcm-login-error" role="alert"></p></form>`);
     const form = p.querySelector("#sms-form");
     const submit = p.querySelector("#sms-submit");
