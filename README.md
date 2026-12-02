@@ -8,7 +8,7 @@ The Students list numbers the filtered results across pages. Administrators can 
 
 ## Profile pictures
 
-Run [supabase-profile-pictures.sql](supabase-profile-pictures.sql) in the Supabase SQL Editor for the dashboard's project before deploying this feature. Signed-in Supabase users can choose **Profile picture** in the top bar, upload a JPEG, PNG or WebP image up to 8 MB, adjust its zoom and position, and save the square crop. The 256-pixel JPEG is stored in `jcm_user_profiles`; row-level security limits each account to its own picture. Profile pictures require Supabase sign-in and are not saved for local demo accounts. The picture appears in the user's own dashboard header.
+Run [supabase-profile-pictures.sql](supabase-profile-pictures.sql) in the Supabase SQL Editor for the dashboard's project before deploying this feature. Signed-in Supabase users can choose **Upload profile picture** under **Settings**, upload a JPEG, PNG or WebP image up to 8 MB, adjust its zoom and position, and save the square crop. The 256-pixel JPEG is stored in `jcm_user_profiles`; row-level security limits each account to its own picture. Profile pictures require Supabase sign-in and are not saved for local demo accounts. The picture appears in place of the logo on the user's own dashboard; the logo returns when no picture is available.
 
 ## Communication setup
 

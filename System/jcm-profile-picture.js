@@ -22,19 +22,22 @@
   let panel = null;
 
   function renderAvatar() {
-    const avatar = document.querySelector('.admin .avatar');
+    const avatar = document.querySelector('.jcm-brand-picture');
     if (!avatar) return;
-    const current = avatar.querySelector('img');
+    const logo = avatar.querySelector('svg');
+    let current = avatar.querySelector('img');
     if (!picture) {
-      if (current) avatar.textContent = avatar.dataset.initials || 'A';
+      if (current) current.remove();
+      if (logo) logo.style.display = '';
       return;
     }
-    if (current && current.getAttribute('src') === picture) return;
-    if (!current) avatar.dataset.initials = avatar.textContent;
-    const image = document.createElement('img');
-    image.src = picture;
-    image.alt = '';
-    avatar.replaceChildren(image);
+    if (!current) {
+      current = document.createElement('img');
+      current.alt = 'Your profile picture';
+      avatar.appendChild(current);
+    }
+    if (current.getAttribute('src') !== picture) current.src = picture;
+    if (logo) logo.style.display = 'none';
   }
 
   async function signedInClient() {
@@ -190,19 +193,8 @@
   }
 
   function decorate() {
-    const top = document.querySelector('.top');
-    if (!top) return;
-    if (!document.getElementById('jcm-profile-button')) {
-      const button = document.createElement('button');
-      button.id = 'jcm-profile-button';
-      button.className = 'ib';
-      button.type = 'button';
-      button.textContent = 'Profile picture';
-      button.addEventListener('click', open);
-      top.appendChild(button);
-    }
     renderAvatar();
   }
 
-  root.jcmProfilePicture = { load, clear, decorate };
+  root.jcmProfilePicture = { load, clear, decorate, open };
 })(typeof window !== 'undefined' ? window : globalThis);

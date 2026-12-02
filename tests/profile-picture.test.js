@@ -17,10 +17,11 @@ function setup() {
   const writes = [];
   const draws = [];
   const elements = {};
+  const logo = { style: {} };
   const avatar = {
-    dataset: {}, textContent: 'A', image: null,
-    querySelector: () => avatar.image,
-    replaceChildren: (image) => { avatar.image = image; },
+    image: null,
+    querySelector: (selector) => selector === 'svg' ? logo : avatar.image,
+    appendChild: (image) => { avatar.image = image; },
   };
   function element() {
     const listeners = {};
@@ -39,15 +40,14 @@ function setup() {
   elements['#jcm-profile-preview'].getContext = () => ({ drawImage: (...args) => draws.push(args), clearRect() {} });
   elements['#jcm-profile-preview'].toDataURL = () => 'data:image/jpeg;base64,cGljdHVyZQ==';
   panel.querySelector = (selector) => elements[selector];
-  const top = { appendChild: (node) => { elements[node.id] = node; } };
   const document = {
     body: { appendChild() {} },
     createElement: (tag) => {
       if (tag === 'div') return panel;
-      if (tag === 'img') return { getAttribute: () => null };
+      if (tag === 'img') return { getAttribute() { return this.src || null; }, remove() { avatar.image = null; } };
       return element();
     },
-    querySelector: (selector) => selector === '.admin .avatar' ? avatar : top,
+    querySelector: (selector) => selector === '.jcm-brand-picture' ? avatar : null,
     getElementById: (id) => elements[id],
   };
   let saved = null;
@@ -78,14 +78,13 @@ function setup() {
   const window = { jcmSupabaseReady: Promise.resolve({ enabled: true, client }), jcmShowSyncNotice: (...args) => notices.push(args) };
   const context = { window, document, Image, URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} }, console };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../System/jcm-profile-picture.js'), 'utf8'), context);
-  return { window, client, elements, avatar, panel, writes, draws, notices, fail: () => { failWrite = true; } };
+  return { window, client, elements, avatar, logo, panel, writes, draws, notices, fail: () => { failWrite = true; } };
 }
 
 test('user crops and saves an image to their own Supabase profile and reloads it', async () => {
   const app = setup();
   await app.window.jcmProfilePicture.load();
-  app.window.jcmProfilePicture.decorate();
-  app.elements['jcm-profile-button'].fire('click');
+  app.window.jcmProfilePicture.open();
   const file = app.elements['#jcm-profile-file'];
   file.files = [{ type: 'image/png', size: 1024 }];
   file.fire('change');
@@ -99,15 +98,18 @@ test('user crops and saves an image to their own Supabase profile and reloads it
   assert.match(app.writes[0].picture, /^data:image\/jpeg;base64,/);
   assert.equal(app.panel.removed, true);
   assert.equal(app.avatar.image.src, app.writes[0].picture);
+  assert.equal(app.logo.style.display, 'none');
   assert.match(app.notices.at(-1)[0], /saved to Supabase/);
   await app.window.jcmProfilePicture.load();
   assert.equal(app.avatar.image.src, app.writes[0].picture);
+  app.window.jcmProfilePicture.clear();
+  assert.equal(app.avatar.image, null);
+  assert.equal(app.logo.style.display, '');
 });
 
 test('invalid images and database errors do not report a successful save', async () => {
   const app = setup();
-  app.window.jcmProfilePicture.decorate();
-  app.elements['jcm-profile-button'].fire('click');
+  app.window.jcmProfilePicture.open();
   const file = app.elements['#jcm-profile-file'];
   file.files = [{ type: 'image/gif', size: 10 }];
   file.fire('change');
@@ -130,4 +132,31 @@ test('profile schema restricts reads and writes to the authenticated owner', () 
   assert.match(sql, /for select to authenticated using \(auth\.uid\(\) = user_id\)/i);
   assert.match(sql, /for insert to authenticated with check \(auth\.uid\(\) = user_id\)/i);
   assert.match(sql, /for update to authenticated using \(auth\.uid\(\) = user_id\) with check \(auth\.uid\(\) = user_id\)/i);
+});
+
+test('all roles see profile settings, but only admins and directors see school settings', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
+  const source = html.slice(html.indexOf('  function Prefs()'), html.indexOf('  // Keep the standalone fees page'));
+  let opened = 0;
+  const context = {
+    React: { Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }) },
+    useState4: (value) => [value, () => {}],
+    useApp: () => ({ db: { school: { name: 'JCM' } }, theme: 'system' }),
+    window: { __jcmSession: { role: 'Teacher' }, jcmProfilePicture: { open: () => opened++ } },
+    PageHead: 'PageHead', Field: 'Field',
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  const nodes = (node) => !node || typeof node !== 'object' ? [] : [node, ...(node.children || []).flat(Infinity).flatMap(nodes)];
+  for (const role of ['Student', 'Teacher', 'Principal', 'Bursar', 'Admin', 'Director']) {
+    context.window.__jcmSession.role = role;
+    const tree = nodes(context.Prefs());
+    const upload = tree.find((node) => node.props.id === 'jcm-profile-button');
+    assert.ok(upload, `${role} must see the upload button`);
+    upload.props.onClick();
+    const school = tree.some((node) => node.type === 'h2' && node.children.includes('School'));
+    assert.equal(school, ['Admin', 'Director'].includes(role), `${role} school settings`);
+  }
+  assert.equal(opened, 6);
+  assert.match(html, /if \(!allow\.includes\("Settings"\)\) allow\.push\("Settings"\)/);
 });
