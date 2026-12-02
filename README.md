@@ -1,5 +1,11 @@
 # JCM Group of Schools
 
+## Dashboard sessions
+
+The dashboard signs users out 10 minutes after sign-in, even while they are active. Reloading the page or refreshing the Supabase token does not extend the deadline. The login fields are cleared when the dashboard signs out; browser password managers may still offer or fill saved credentials. Unsaved form edits should be saved before the deadline. Pending queued database saves are attempted before Supabase sign-out, and a failure is reported.
+
+The deadline is enforced by the browser, including when a suspended page becomes active again; it is not a server-side limit on the Supabase token. Existing sessions without a recorded deadline must sign in again after this feature is deployed.
+
 ## Student records
 
 Student records are stored in the `students` array within the shared Supabase `jcm_portal_state` JSON document. Adding, editing or deleting a student from the Students page waits for a database save before showing success; an error offers a retry. The browser also keeps a local copy. The shared document uses last-writer-wins saves, so simultaneous edits from different devices can overwrite one another.

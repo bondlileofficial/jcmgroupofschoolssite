@@ -13,6 +13,7 @@
 <script src="jcm-student-tools.js"></script>
 <script src="../js/vendor/jspdf.umd.min.js"></script>
 <script src="jcm-payslip.js"></script>
+<script src="jcm-session-limit.js"></script>
 <script src="jcm-profile-picture.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -49,6 +50,7 @@
       }
       const client = window.supabase.createClient(config.url, config.anonKey);
       let stateTimer = null;
+      let pendingState = null;
       let hydrated = false;
       let stateWrite = Promise.resolve();
       const reportSync = (state, message) => {
@@ -93,17 +95,32 @@
         async flushState(state) {
           if (!hydrated) throw new Error('Shared database is not ready.');
           clearTimeout(stateTimer);
+          pendingState = null;
           await saveState(state);
         },
         queueSave(state) {
           if (!hydrated) return;
           clearTimeout(stateTimer);
-          stateTimer = setTimeout(() => saveState(state)
+          pendingState = state;
+          stateTimer = setTimeout(() => {
+            pendingState = null;
+            saveState(state)
             .then(() => reportSync('saved', 'Changes saved to the shared Supabase database.'))
             .catch((error) => {
               console.error('Supabase school data save failed', error);
               reportSync('error', `Changes are only saved on this browser. Supabase save failed: ${error.message || error}`);
-            }), 300);
+            });
+          }, 300);
+        },
+        async flushQueuedState() {
+          clearTimeout(stateTimer);
+          if (pendingState !== null) {
+            const state = pendingState;
+            pendingState = null;
+            await saveState(state);
+          } else {
+            await stateWrite;
+          }
         },
         async loadAccounts() { return (await read('jcm_portal_accounts', 'primary'))?.accounts || null; },
         saveAccounts(accounts) { return write('jcm_portal_accounts', 'primary', accounts, 'accounts'); },
@@ -3357,12 +3374,12 @@ Amount: ${money(p.amount)}`;
 .database-loading{min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink)}.database-loading-card{display:grid;gap:8px;padding:28px 34px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow)}.database-loading-card span{color:var(--ink-3);font-size:13px}
 </style>
 <div id="jcm-login">
-  <form class="jcm-login-card" id="jcm-login-form">
+  <form class="jcm-login-card" id="jcm-login-form" autocomplete="off">
     <div class="brand-mark" style="width:52px;height:52px;border-radius:14px;background:#d6a146;color:#103e32;display:grid;place-items:center;font-weight:900">JCM</div>
     <p style="letter-spacing:.12em;font-size:11px;font-weight:800">JCM GROUP OF SCHOOLS</p>
     <h1>Sign in</h1><p>Use your school account to continue.</p>
-    <label>Username<input id="jcm-user" required autocomplete="username" placeholder="Email address"></label>
-    <label>Password<div class="jcm-password-wrap"><input id="jcm-pass" required type="password" autocomplete="current-password" placeholder="Password"><button type="button" class="jcm-eye" data-eye="jcm-pass" aria-label="Show password">◉</button></div></label>
+    <label>Username<input id="jcm-user" required autocomplete="off" placeholder="Email address"></label>
+    <label>Password<div class="jcm-password-wrap"><input id="jcm-pass" required type="password" autocomplete="off" placeholder="Password"><button type="button" class="jcm-eye" data-eye="jcm-pass" aria-label="Show password">◉</button></div></label>
     <button type="submit">Sign in to dashboard</button>
     <div id="jcm-google-btn" class="jcm-google-btn" aria-label="Continue with Google"></div>
     <div class="jcm-login-links"><button type="button" id="jcm-signup-link">Create an account</button><button type="button" id="jcm-reset-link">Reset password</button></div>
@@ -3436,6 +3453,37 @@ Amount: ${money(p.amount)}`;
     if (key === REQUEST_KEY) { try { window.jcmSupabase?.saveRequests(JSON.parse(value)); } catch (_) {} }
   };
   const form = document.getElementById("jcm-login-form"), modal = document.getElementById("jcm-login"), error = document.getElementById("jcm-login-error");
+  let logoutInProgress = Promise.resolve(), authRevision = 0;
+  let passwordRecovery = new URLSearchParams(location.hash.slice(1)).get("type") === "recovery"
+    || new URLSearchParams(location.search).get("type") === "recovery";
+  const clearLogin = () => {
+    document.getElementById("jcm-user").value = "";
+    document.getElementById("jcm-pass").value = "";
+  };
+  clearLogin();
+  const sessionLimit = window.JCMSessionLimit.create(localStorage, Date.now, setTimeout, clearTimeout, (reason, limitError) => {
+    if (limitError) console.error("Session deadline check failed", limitError);
+    window.jcmLogout({ remote: reason !== "changed", message: reason === "error" ? "Could not verify your session. Sign in again." : "Your session ended. Sign in again." });
+  });
+  const sessionIdentity = (session) => {
+    const sessionId = decodeGoogleCredential(session?.access_token || "").session_id;
+    if (!session?.user?.id || !sessionId) throw new Error("Could not identify the sign-in session.");
+    return `supabase:${session.user.id}:${sessionId}`;
+  };
+  const beginSession = (identity, fresh) => {
+    try {
+      return sessionLimit.start(identity, fresh);
+    } catch (sessionError) {
+      console.error("Session deadline setup failed", sessionError);
+      error.textContent = "Could not verify your session. Sign in again.";
+      return false;
+    }
+  };
+  window.addEventListener("storage", (event) => {
+    if (event.key === window.JCMSessionLimit.KEY) sessionLimit.check();
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sessionLimit.check(); });
+  window.addEventListener("pageshow", () => sessionLimit.check());
   let googleInitialized = false, googleSignupPanel = null;
   const ensureGoogleIdentity = () => new Promise((resolve, reject) => {
     if (window.google?.accounts?.id) return resolve();
@@ -3456,19 +3504,29 @@ Amount: ${money(p.amount)}`;
         error.textContent = "Google sign-in requires Supabase Auth to be configured.";
         return;
       }
+      ++authRevision;
+      await logoutInProgress;
       const { data, error: authError } = await status.client.auth.signInWithIdToken({ provider: "google", token: response.credential });
       if (authError || !data?.user) {
         error.textContent = authError?.message || "Google sign-in failed.";
         return;
       }
       try {
+        if (!beginSession(sessionIdentity(data.session), true)) throw new Error("Could not start your session.");
+      } catch (sessionError) {
+        console.error("Google session setup failed", sessionError);
+        await window.jcmLogout({ message: "Could not start your session. Sign in again." });
+        return;
+      }
+      try {
         await window.jcmRefreshSharedState();
       } catch (loadError) {
-        await status.signOut();
+        await window.jcmLogout();
         error.textContent = "Signed in, but shared school records could not be loaded. Check the Supabase table setup and access policies.";
         console.error("Shared school data load failed", loadError);
         return;
       }
+      if (!sessionLimit.check()) return;
       const user = data.user;
       const metadata = user.user_metadata || {};
       apply({
@@ -3510,41 +3568,53 @@ Amount: ${money(p.amount)}`;
   const apply = (account, username) => { window.__jcmSession = { ...account, username }; window.dispatchEvent(new Event("jcm-session-change")); sessionStorage.setItem("jcm-session", JSON.stringify(window.__jcmSession)); modal.hidden = true; const select = document.getElementById("campus-filter"); if (select) { select.value = account.campus; select.dispatchEvent(new Event("change", { bubbles: true })); } setTimeout(decorate, 50); setTimeout(decorate, 400); window.jcmProfilePicture?.load(); };
   const LOCAL_DEMO_ALLOWED = location.protocol === "file:" || ["localhost", "127.0.0.1"].includes(location.hostname);
   const saved = sessionStorage.getItem("jcm-session");
-  if (saved && LOCAL_DEMO_ALLOWED) { try { const a = JSON.parse(saved); apply(a, a.username); } catch (_) {} }
+  const restoreRevision = authRevision;
   window.jcmSupabaseReady?.then(async (status) => {
+    if (restoreRevision !== authRevision || passwordRecovery) return;
     if (!status?.enabled) {
-      if (saved && !LOCAL_DEMO_ALLOWED) {
-        sessionStorage.removeItem("jcm-session");
-        window.__jcmSession = null;
-        modal.hidden = false;
+      if (saved && LOCAL_DEMO_ALLOWED) {
+        try {
+          const account = JSON.parse(saved);
+          if (beginSession(`demo:${account.username}`, false)) {
+            apply(account, account.username);
+            return;
+          }
+        } catch (restoreError) {
+          console.error("Local session restore failed", restoreError);
+        }
       }
+      sessionStorage.removeItem("jcm-session");
       return;
     }
-    const { data } = await window.jcmSupabase.client.auth.getSession();
+    const { data, error: sessionError } = await window.jcmSupabase.client.auth.getSession();
+    if (restoreRevision !== authRevision || passwordRecovery) return;
+    if (sessionError) throw sessionError;
     const user = data?.session?.user;
     if (!user) {
-      if (saved) {
-        sessionStorage.removeItem("jcm-session");
-        window.__jcmSession = null;
-        modal.hidden = false;
-      }
+      sessionStorage.removeItem("jcm-session");
+      return;
+    }
+    if (!beginSession(sessionIdentity(data.session), false)) {
+      await window.jcmLogout({ message: "Your session ended. Sign in again." });
       return;
     }
     await window.jcmRefreshSharedState();
+    if (restoreRevision !== authRevision || passwordRecovery || !sessionLimit.check()) return;
     const metadata = user.user_metadata || {};
     apply({ username: metadata.username || user.email, email: user.email, role: user.app_metadata?.role || metadata.role || "Student", campus: metadata.campus || metadata.school || "primary", className: metadata.className || "", name: metadata.name || user.email, approved: true }, metadata.username || user.email);
   }).catch((error) => {
+    if (restoreRevision !== authRevision) return;
     console.warn("Supabase session restore failed", error);
-    sessionStorage.removeItem("jcm-session");
-    window.__jcmSession = null;
-    modal.hidden = false;
+    window.jcmLogout({ message: "Could not restore your session. Sign in again." });
   });
   const normalizeUsername = (value) => value.trim().toLowerCase();
   window.jcmSupabaseReady?.then((status) => {
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      ++authRevision;
       const usernameInput = document.getElementById("jcm-user").value.trim();
       const password = document.getElementById("jcm-pass").value;
+      await logoutInProgress;
       if (status?.enabled) {
         const email = usernameInput.toLowerCase();
         const result = await window.jcmSupabase.signIn(email, password);
@@ -3553,13 +3623,21 @@ Amount: ${money(p.amount)}`;
           return;
         }
         try {
+          if (!beginSession(sessionIdentity(result.data.session), true)) throw new Error("Could not start your session.");
+        } catch (sessionError) {
+          console.error("Session setup failed", sessionError);
+          await window.jcmLogout({ message: "Could not start your session. Sign in again." });
+          return;
+        }
+        try {
           await window.jcmRefreshSharedState();
         } catch (loadError) {
-          await window.jcmSupabase.signOut();
+          await window.jcmLogout();
           error.textContent = "Signed in, but shared school records could not be loaded. Check the Supabase table setup and access policies.";
           console.error("Shared school data load failed", loadError);
           return;
         }
+        if (!sessionLimit.check()) return;
         const user = result.data.user;
         const metadata = user.user_metadata || {};
         apply({
@@ -3586,7 +3664,7 @@ Amount: ${money(p.amount)}`;
         error.textContent = "Your account is awaiting administrator approval.";
         return;
       }
-      apply(account, account.username || usernameInput);
+      if (beginSession(`demo:${account.username || usernameInput}`, true)) apply(account, account.username || usernameInput);
     });
   });
   const PORTAL_CAMPUSES = [{ id: "primary", name: "JCM Primary School", grades: ["E.C.D A", "E.C.D B", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7"] }, { id: "academy", name: "JCM Academy", grades: ["E.C.D A", "E.C.D B", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7"] }, { id: "high", name: "JCM High School", grades: ["Form 1", "Form 2", "Form 3", "Form 4", "Form 5", "Form 6"] }];
@@ -3597,7 +3675,14 @@ Amount: ${money(p.amount)}`;
   window.jcmSupabaseReady?.then((status) => {
     if (!status?.enabled) return;
     status.client.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" && window.__jcmSession) {
+        const signedOutRevision = authRevision;
+        setTimeout(() => {
+          if (signedOutRevision === authRevision && window.__jcmSession) window.jcmLogout({ remote: false, message: "Your session ended. Sign in again." });
+        }, 0);
+      }
       if (event !== "PASSWORD_RECOVERY") return;
+      passwordRecovery = true;
       const p = authBox("Choose a new password", `<label>New password<input id="rp-new-pass" type="password" minlength="8" autocomplete="new-password" required></label><div class="jcm-auth-actions"><button type="button" id="rp-save">Save password</button></div><p id="rp-error" class="jcm-login-error"></p>`);
       p.querySelector("#rp-save").onclick = async () => {
         const password = p.querySelector("#rp-new-pass").value;
@@ -3718,7 +3803,46 @@ Amount: ${money(p.amount)}`;
   }
   function showAccessPanel() { const requests = readJson(REQUEST_KEY, []); const p = authBox("Account approvals", `<p>Approve only people whose identity and campus/class have been verified.</p><div id="jcm-requests">${requests.filter((r) => r.status === "Pending").map((r) => `<div class="jcm-request"><span><b>${r.username || "Username not supplied"}</b> · ${r.name}<br><small>${r.email} · ${r.role} · ${r.campus} · ${r.className}</small></span><span><button class="jcm-approve" data-approve="${r.id}">Approve</button> <button class="jcm-deny" data-deny="${r.id}">Decline</button></span></div>`).join("") || "<p>No pending requests.</p>"}</div><div class="jcm-auth-actions"><button type="button" id="jcm-close-access">Close</button></div>`); p.querySelector("#jcm-close-access").onclick = closeAuth; p.querySelectorAll("[data-approve]").forEach((b) => b.onclick = () => decideRequest(b.dataset.approve, true)); p.querySelectorAll("[data-deny]").forEach((b) => b.onclick = () => decideRequest(b.dataset.deny, false)); }
   function decideRequest(id, approve) { const requests = readJson(REQUEST_KEY, []), r = requests.find((x) => x.id === id); if (!r) return; r.status = approve ? "Approved" : "Declined"; if (approve) { const username = normalizeUsername(r.username || r.email); accounts[username] = { username: r.username || username, role: r.role, campus: r.campus, className: r.className, name: r.name, email: r.email, approved: true }; } localStorage.setItem(REQUEST_KEY, JSON.stringify(requests)); localStorage.setItem(ACCOUNT_KEY, JSON.stringify(accounts)); showAccessPanel(); }
-  window.jcmLogout = () => { window.jcmProfilePicture?.clear(); window.jcmSupabase?.signOut(); sessionStorage.removeItem("jcm-session"); window.__jcmSession = null; window.dispatchEvent(new Event("jcm-session-change")); modal.hidden = false; document.getElementById("jcm-logout")?.remove(); document.getElementById("jcm-access")?.remove(); document.getElementById("jcm-send-sms")?.remove(); };
+  window.jcmLogout = ({ remote = true, message = "" } = {}) => {
+    ++authRevision;
+    try {
+      sessionLimit.clear();
+    } catch (sessionError) {
+      sessionLimit.stop();
+      console.error("Could not clear the session deadline", sessionError);
+      message = "Could not clear session data. Check browser storage and sign in again.";
+    }
+    window.jcmProfilePicture?.clear();
+    sessionStorage.removeItem("jcm-session");
+    window.__jcmSession = null;
+    window.dispatchEvent(new Event("jcm-session-change"));
+    clearLogin();
+    closeAuth();
+    modal.hidden = false;
+    error.textContent = message;
+    document.getElementById("jcm-logout")?.remove();
+    document.getElementById("jcm-access")?.remove();
+    document.getElementById("jcm-send-sms")?.remove();
+    const finish = async () => {
+      if (remote && window.jcmSupabase?.enabled) {
+        try {
+          await window.jcmSupabase.flushQueuedState();
+        } catch (saveError) {
+          console.error("Pending school data could not be saved before sign-out", saveError);
+          window.jcmShowSyncNotice?.("Some changes are only saved on this browser. The shared database save failed before sign-out.", "error");
+        }
+        try {
+          const { error: signOutError } = await window.jcmSupabase.signOut();
+          if (signOutError) throw signOutError;
+        } catch (signOutError) {
+          console.error("Supabase sign-out failed", signOutError);
+          error.textContent = "The dashboard is locked, but server sign-out failed. Check your connection and sign in again.";
+        }
+      }
+    };
+    logoutInProgress = Promise.all([logoutInProgress, finish()]);
+    return logoutInProgress;
+  };
   setInterval(decorate, 1000);
 })();
 </script>
