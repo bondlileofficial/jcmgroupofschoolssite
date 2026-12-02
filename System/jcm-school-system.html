@@ -3210,7 +3210,7 @@ Amount: ${money(p.amount)}`;
     const [charges, setCharges] = useState4({ Tuition: "", French: "", Swimming: "" });
     const [review, setReview] = useState4(null);
     const [invoiceError, setInvoiceError] = useState4("");
-    const [invoiceLogo, setInvoiceLogo] = useState4(null);
+    const [invoiceTemplate, setInvoiceTemplate] = useState4(null);
     const prepare = () => {
       try {
         if (window.__jcmSession?.role !== "Admin") throw new Error("Only administrators can generate invoices.");
@@ -3229,8 +3229,8 @@ Amount: ${money(p.amount)}`;
     const download = () => {
       try {
         if (window.__jcmSession?.role !== "Admin") throw new Error("Only administrators can generate invoices.");
-        if (!invoiceLogo) throw new Error("The school logo has not loaded. Check your connection and try again.");
-        const pdfs = review.map((invoice) => ({ invoice, pdf: window.JCMInvoice.render(window.jspdf?.jsPDF, invoice, invoiceLogo) }));
+        if (!invoiceTemplate) throw new Error("The invoice template has not loaded. Check your connection and try again.");
+        const pdfs = review.map((invoice) => ({ invoice, pdf: window.JCMInvoice.render(window.jspdf?.jsPDF, invoice, invoiceTemplate) }));
         pdfs.forEach(({ pdf, invoice }) => pdf.save(window.JCMInvoice.filename(invoice)));
         setInvoiceError("");
       } catch (failure) {
@@ -3245,19 +3245,19 @@ Amount: ${money(p.amount)}`;
         React.createElement("button", { className: "btn ghost", onClick: review ? () => setReview(null) : onClose }, review ? "Back" : "Cancel"),
         React.createElement("button", { className: "btn", onClick: review ? download : prepare }, review ? `Download ${review.length} PDF${review.length === 1 ? "" : "s"}` : "Review invoices"))
     },
-    React.createElement("img", { src: "logo%20(2).png", alt: "", "aria-hidden": "true", style: { display: "none" }, onLoad: (event) => {
+    React.createElement("img", { src: "jcm-invoice-template.jpg", alt: "", "aria-hidden": "true", style: { display: "none" }, onLoad: (event) => {
       try {
         const image = event.currentTarget;
         const canvas = document.createElement("canvas");
         canvas.width = image.naturalWidth;
         canvas.height = image.naturalHeight;
         canvas.getContext("2d").drawImage(image, 0, 0);
-        setInvoiceLogo(canvas.toDataURL("image/png"));
+        setInvoiceTemplate(canvas.toDataURL("image/jpeg", 1));
       } catch (failure) {
-        console.error("Could not prepare invoice logo", failure);
-        setInvoiceError("The school logo could not be prepared. Reopen this window and try again.");
+        console.error("Could not prepare invoice template", failure);
+        setInvoiceError("The invoice template could not be prepared. Reopen this window and try again.");
       }
-    }, onError: () => setInvoiceError("The school logo could not be loaded. Check your connection and reopen this window.") }),
+    }, onError: () => setInvoiceError("The invoice template could not be loaded. Check your connection and reopen this window.") }),
     review ? React.createElement(React.Fragment, null,
       React.createElement("p", { className: "p-s" }, "Review the totals before downloading. These are a snapshot of the balances when reviewed. Each learner receives a separate PDF; your browser may ask permission for multiple downloads. Invoices do not update fee records."),
       review[0].mode === "new-term" && React.createElement("p", { className: "p-s" }, `New charges per learner: Tuition ${display(review[0].charges[0])}, French ${display(review[0].charges[1])}, Swimming ${display(review[0].charges[2])}.`),

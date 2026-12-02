@@ -44,49 +44,52 @@
     });
   }
 
-  function render(jsPDF, invoice, logo) {
+  function render(jsPDF, invoice, template) {
     if (!jsPDF) throw new Error('The PDF library could not be loaded.');
-    const pdf = new jsPDF();
-    if (logo) pdf.addImage(logo, 'PNG', 155, 10, 36, 36);
+    if (!template) throw new Error('The invoice template has not loaded.');
+    const pdf = new jsPDF({ format: 'a4' });
+    pdf.addImage(template, 'JPEG', 0, 0, 210, 297);
     const fmt = (cents) => (cents < 0 ? '-$' : '$') + (Math.abs(cents) / 100).toFixed(2);
-    let y = 18;
-    const line = (text, size = 10, bold = false) => {
-      pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    const fit = (value, x, y, width, size = 9) => {
+      const text = String(value);
+      pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(size);
-      const lines = pdf.splitTextToSize(String(text), 175);
-      const height = lines.length * (size * 0.5 + 2);
-      if (y + height > 275) { pdf.addPage(); y = 20; }
-      pdf.text(lines, 18, y);
-      y += height;
+      while (pdf.getTextWidth(text) > width && size > 4) pdf.setFontSize(--size);
+      if (pdf.getTextWidth(text) > width) throw new Error(`Invoice text does not fit: ${text}.`);
+      pdf.text(text, x, y);
     };
-    line('JCM PRIMARY SCHOOL', 18, true);
-    line('INVOICE', 16, true);
-    line('Phone: +263775884500 / +263772462738');
-    line('536 MBUNDANE, Mguza, Bulawayo');
-    y += 3;
-    line(`Invoice to: ${invoice.guardian || 'Not recorded'}`);
-    line(`Learner: ${invoice.name} | ${invoice.grade || 'Grade not recorded'}`);
-    line(`Admission number: ${invoice.admissionNumber}`);
-    line(`Invoice reference: ${invoice.reference}`);
-    line(`Date: ${invoice.date} | Term ${invoice.term}, ${invoice.year}`);
-    line(invoice.mode === 'new-term' ? 'New-term charges plus existing balances' : 'Existing balances only', 10, true);
-    y += 3;
-    line(`Existing balances (${invoice.balanceYear})`, 11, true);
-    categories.forEach((name, index) => line(`${name}: ${fmt(invoice.balances[index].cents)}${invoice.balances[index].known ? '' : ' (not recorded; treated as zero)'}`));
+    const field = (value, x, y, width) => {
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(x, y - 3.2, width, 4.1, 'F');
+      fit(value, x, y, width, 9);
+    };
+    field(invoice.guardian || 'Not recorded', 48.5, 95.6, 79);
+    field(invoice.name, 44.1, 110.0, 83);
+    field(invoice.reference, 163.5, 95.6, 32);
+    field(invoice.date, 151.3, 110.0, 44);
+
+    const amountX = 164, amountWidth = 31;
+    const rows = [135.8, 141.7, 147.8];
+    categories.forEach((name, index) => {
+      fit(fmt(invoice.mode === 'new-term' ? invoice.charges[index] : invoice.balances[index].cents), amountX, rows[index], amountWidth);
+      fit(invoice.mode === 'new-term' ? `T${invoice.term} ${invoice.year}` : `Balance ${invoice.balanceYear}`, 95, rows[index], 31, 8);
+    });
     if (invoice.mode === 'new-term') {
-      y += 2;
-      line(`New charges - Term ${invoice.term}, ${invoice.year}`, 11, true);
-      categories.forEach((name, index) => line(`${name}: ${fmt(invoice.charges[index])}`));
+      const outstanding = invoice.balances.reduce((sum, entry) => sum + entry.cents, 0);
+      fit(fmt(outstanding), amountX, 159.8, amountWidth);
+      fit(`Balances ${invoice.balanceYear}`, 95, 159.8, 31, 7);
+      fit('Balance T / F / S:', 27, 165.8, 45, 7);
+      fit(fmt(invoice.balances[0].cents), 75, 165.8, 18, 7);
+      fit(fmt(invoice.balances[1].cents), 95, 165.8, 31, 7);
+      fit(fmt(invoice.balances[2].cents), 129.5, 165.8, 31, 7);
     }
-    y += 2;
-    line(`Total: ${fmt(invoice.total)}${invoice.total < 0 ? ' (credit)' : ''}`, 13, true);
-    y += 4;
-    line('Payment Details', 11, true);
-    line('Account Name: Growly Construction (Pvt Ltd) Trading as JCM Primary School');
-    line('BANK: NBS | ACCOUNT NUMBER: 3251-012043-451 | GWERU BRANCH');
-    y += 4;
-    line('Should you have any questions regarding this invoice, please contact the school. Thank you.');
-    line('PRINCIPAL', 10, true);
+    fit(fmt(invoice.total), amountX, 171.8, amountWidth);
+    const missing = categories.filter((name, index) => !invoice.balances[index].known);
+    const notes = [];
+    if (missing.length) notes.push(`${missing.join(' and ')} balance not recorded; treated as zero.`);
+    if (invoice.total < 0) notes.push('Negative total is a credit.');
+    if (invoice.mode === 'new-term') notes.push('T / F / S = tuition / French / swimming balances.');
+    if (notes.length) fit(notes.join(' '), 25.5, 178.2, 170, 7);
     return pdf;
   }
 

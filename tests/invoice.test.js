@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const invoice = require('../System/jcm-invoice');
 const sync = require('../System/jcm-workbook-sync');
 const { jsPDF } = require('jspdf');
+const template = `data:image/jpeg;base64,${fs.readFileSync(path.join(__dirname, '../System/jcm-invoice-template.jpg')).toString('base64')}`;
 
 const learner = { id: 'one', name: 'Test Learner', guardian: 'Test Parent', grade: 'Grade 1', campus: 'primary', status: 'Active' };
 const options = { mode: 'new-term', term: 1, year: 2027, balanceYear: 2026, date: '2026-12-02', charges: { Tuition: '150.25', French: '20', Swimming: '5.50' } };
@@ -25,7 +26,10 @@ test('invoice uses activity workbook owing and later payments, missing values an
   const [balanceOnly] = invoice.prepare([learner], db, () => -25.10, sync, { ...options, mode: 'balances' }, () => 'reference-2');
   assert.equal(balanceOnly.total, -510);
   assert.deepEqual(balanceOnly.charges, [0, 0, 0]);
-  assert.ok(invoice.render(jsPDF, balanceOnly).output().includes('Total: -$5.10 \\(credit\\)'));
+  const creditPdf = invoice.render(jsPDF, balanceOnly, template).output();
+  assert.ok(creditPdf.includes('-$5.10'));
+  assert.ok(creditPdf.includes('Negative total is a credit.'));
+  assert.ok(creditPdf.includes('Balance 2026'));
   assert.deepEqual(sync.activityBalance({ activities: [{ studentId: 'one', type: 'Swimming', amount: 30, fee: 20 }] }, 'one', 'Swimming', 2026), { known: true, amount: -10 });
 });
 
@@ -44,15 +48,17 @@ test('rejects invalid charges, year, dates, duplicate references and non-primary
 test('produces separate PDFs containing template details, balances, charges and credits', () => {
   let count = 0;
   const records = invoice.prepare([learner, { ...learner, id: 'two', name: 'Other Learner' }], db, () => -25.10, sync, options, () => `ref-${++count}`);
-  const logo = `data:image/png;base64,${fs.readFileSync(path.join(__dirname, '../System/logo (2).png')).toString('base64')}`;
-  const pdfs = records.map((record) => ({ name: invoice.filename(record), output: invoice.render(jsPDF, record, logo).output() }));
+  const pdfs = records.map((record) => ({ name: invoice.filename(record), output: invoice.render(jsPDF, record, template).output() }));
   assert.equal(pdfs.length, 2);
+  assert.ok(pdfs[0].output.length < 1000000, 'Individual invoices should remain small enough for bulk downloads.');
   assert.notEqual(pdfs[0].name, pdfs[1].name);
   assert.match(pdfs[0].output, /^%PDF-/);
-  for (const text of ['Test Learner', 'Test Parent', 'NBS', '3251-012043-451', 'Term 1, 2027', 'Tuition: -$25.10', 'French: $20.00', 'Swimming: $0.00', 'not recorded; treated as zero', 'Total: $170.65']) {
+  for (const text of ['Test Learner', 'Test Parent', 'T1 2027', '-$25.10', '$20.00', '$0.00', 'not recorded; treated as zero', '$170.65']) {
     assert.ok(pdfs[0].output.includes(text), text);
   }
   assert.throws(() => invoice.render(null, records[0]), /PDF library/);
+  assert.throws(() => invoice.render(jsPDF, records[0]), /template/);
+  assert.throws(() => invoice.render(jsPDF, { ...records[0], name: 'Too long '.repeat(200) }, template), /does not fit/);
 });
 
 test('fees page limits bulk invoices to filtered primary learners and offers individual invoices', () => {
@@ -99,9 +105,9 @@ test('invoice dialog reviews new-term charges before downloading separate PDFs',
     useState4: (v) => { const i = hook++; if (!(i in slots)) slots[i] = v; return [slots[i], (value) => { slots[i] = value; }]; },
     window: {
       __jcmSession: { role: 'Admin' }, JCMWorkbookSync: sync, crypto: { randomUUID: () => `ref-${++reference}` }, jspdf: { jsPDF },
-      JCMInvoice: { ...invoice, render: (_, record, logo) => { assert.equal(logo, 'logo-data'); return { save: (name) => downloads.push({ name, record }) }; } }
+      JCMInvoice: { ...invoice, render: (_, record, templateData) => { assert.equal(templateData, 'template-data'); return { save: (name) => downloads.push({ name, record }) }; } }
     },
-    document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => 'logo-data' }) },
+    document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => 'template-data' }) },
     console, YEAR: 2026, TODAY: '2026-12-02', Modal: 'Modal', Field: 'Field',
   };
   vm.createContext(context);
