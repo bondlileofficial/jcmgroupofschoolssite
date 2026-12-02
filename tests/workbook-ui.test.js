@@ -131,6 +131,7 @@ test('fee table displays charge, three term amounts, total paid and workbook bal
   const db = { students: [student], payments: [] };
   const context = {
     React: { Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }) },
+    admissionNumber: (student) => student.admissionNumber || student.id,
     useState4: (v) => [v, () => {}], useApp: () => ({ db, d: { due: () => 300, paid: { one: 60 }, balance: () => 55, sheetPaid: (_, term) => [25, 30, 5][term - 1] }, set: () => {}, campus: 'all' }),
     window: { __jcmSession: { role: 'Teacher' } }, YEAR: 2026, TERM: 1, CAMPUSES: [],
     PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton', CollectForm: 'CollectForm', Field: 'Field', Empty: 'Empty',

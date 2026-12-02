@@ -4,6 +4,12 @@
 
 Student records are stored in the `students` array within the shared Supabase `jcm_portal_state` JSON document. Adding, editing or deleting a student from the Students page waits for a database save before showing success; an error offers a retry. The browser also keeps a local copy. The shared document uses last-writer-wins saves, so simultaneous edits from different devices can overwrite one another.
 
+The Students list numbers the filtered results across pages. Administrators can edit a learner's admission number from the student profile; existing learners initially show their previous student ID. Admission numbers must be unique (ignoring case), and new learners may leave the field blank for an automatically generated number. The underlying student ID remains unchanged so linked records remain intact.
+
+## Profile pictures
+
+Run [supabase-profile-pictures.sql](supabase-profile-pictures.sql) in the Supabase SQL Editor for the dashboard's project before deploying this feature. Signed-in Supabase users can choose **Profile picture** in the top bar, upload a JPEG, PNG or WebP image up to 8 MB, adjust its zoom and position, and save the square crop. The 256-pixel JPEG is stored in `jcm_user_profiles`; row-level security limits each account to its own picture. Profile pictures require Supabase sign-in and are not saved for local demo accounts. The picture appears in the user's own dashboard header.
+
 ## Communication setup
 
 The Communication dashboard sends SMS through the Netlify `send-sms` function. It supports manually entered phone numbers and saved parent/staff groups, with up to 1,000 unique numbers per send. Sends are split into batches of 100 to keep each function request bounded. Per-recipient accepted/failed results are stored in the shared Supabase `jcm_portal_state` message log; no database schema change is needed. An “accepted” result means SMSX accepted the request; it is not a delivery receipt.
