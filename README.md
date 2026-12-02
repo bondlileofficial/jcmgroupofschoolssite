@@ -6,6 +6,12 @@ Student records are stored in the `students` array within the shared Supabase `j
 
 The Students list numbers the filtered results across pages. Administrators can edit a learner's admission number from the student profile; existing learners initially show their previous student ID. Admission numbers must be unique (ignoring case), and new learners may leave the field blank for an automatically generated number. The underlying student ID remains unchanged so linked records remain intact.
 
+Students can be sorted by grade (girls first, then surname), name, surname or balance and filtered by name, surname, parent, phone, owing, class and status. Unknown genders follow girls and boys. Administrators can select **Import workbook learners** to review additions from the same private Google Drive workbook used for workbook sync. The import skips incomplete, unknown-grade, existing or potentially duplicate names and never updates existing learners. Imported learners are added to the primary campus with gender, guardian, phone, birth date and enrollment date left blank when absent from the source; these details can be edited later. Review and confirm before importing. Balances are not imported by this action; use **Sync workbook** to review fees separately. The shared document remains last-writer-wins, so avoid simultaneous edits during an import.
+
+## Admissions
+
+New applications include an editable application date and the intended year the learner starts the applied grade, defaulting to today and the current year. Both are shown in Admissions. Confirming an application copies its starting year to the student record without changing the existing enrollment-date or active-status behavior. Older applications without a starting year display a dash.
+
 ## Profile pictures
 
 Run [supabase-profile-pictures.sql](supabase-profile-pictures.sql) in the Supabase SQL Editor for the dashboard's project before deploying this feature. Signed-in Supabase users can choose **Upload profile picture** under **Settings**, upload a JPEG, PNG or WebP image up to 8 MB, adjust its zoom and position, and save the square crop. The 256-pixel JPEG is stored in `jcm_user_profiles`; row-level security limits each account to its own picture. Profile pictures require Supabase sign-in and are not saved for local demo accounts. The picture appears in place of the logo on the user's own dashboard; the logo returns when no picture is available.

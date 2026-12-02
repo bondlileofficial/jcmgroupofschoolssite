@@ -154,9 +154,10 @@ test('student list numbers the current filtered page and displays admission numb
     useApp: () => ({ d: { students: [student], active: [student], balance: () => 0 }, campus: 'all', openProfile: () => {} }),
     usePaged: (list) => ({ rows: list, offset: 10, pager: null }),
     admissionNumber: (s) => s.admissionNumber || s.id,
-    window: { __jcmSession: { role: 'Admin' } },
+    window: { __jcmSession: { role: 'Admin' }, JCMStudentTools: require('../System/jcm-student-tools') },
+    CAMPUSES: [{ grades: ['Grade 1'] }],
     sortByName: () => 0, gradesFor: () => [], campusName: () => 'JCM Primary',
-    PageHead: 'PageHead', Icon: 'Icon', Empty: 'Empty', Avatar: 'Avatar', Pill: 'Pill', StatusPill: 'StatusPill',
+    PageHead: 'PageHead', Icon: 'Icon', Empty: 'Empty', Avatar: 'Avatar', Pill: 'Pill', StatusPill: 'StatusPill', ImportWorkbookStudents: 'ImportWorkbookStudents',
   };
   vm.createContext(context);
   vm.runInContext(source, context);
