@@ -122,6 +122,48 @@ test('activities show workbook owing and later payment changes independently', (
   assert.deepEqual(legacyCells.slice(3, 6).map((cell) => cell.children[0]), ['Sync needed', 'Sync needed', 'Sync needed']);
 });
 
+test('activity filters combine learner, grade, activity and actual balance', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
+  const slots = [];
+  let hook = 0;
+  const students = [
+    { id: 'one', name: 'Alice Adams', grade: 'Grade 1' },
+    { id: 'two', name: 'Bob Adams', grade: 'Grade 2' },
+    { id: 'three', name: 'Cara Adams', grade: 'Grade 1' },
+  ];
+  const db = {
+    activities: [{ studentId: 'two', type: 'French', date: '2026-03-01', amount: 50, fee: 50 }],
+    workbookSummaries: { one: { year: 2026, French: { charge: 100, payments: [20, 0, 0], baseline: 0, termBaseline: [0, 0, 0], balance: 80, balanceBaseline: 0 } } }
+  };
+  const context = {
+    h: (type, props, ...children) => ({ type, props: props || {}, children }),
+    React: { Fragment: 'fragment' },
+    useState4: (v) => { const index = hook++; if (!(index in slots)) slots[index] = v; return [slots[index], (value) => { slots[index] = value; }]; },
+    useApp: () => ({ db, d: { students }, set() {}, toast() {} }),
+    window: { __jcmSession: { role: 'Teacher' }, JCMWorkbookSync: sync },
+    YEAR: 2026, TODAY: '2026-03-01', PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton',
+    Field: 'Field', fmtDate: (date) => date, money: (n) => `$${n}`,
+  };
+  vm.createContext(context);
+  vm.runInContext(html.slice(html.indexOf('  function Activities() {'), html.indexOf('  function Prefs()')), context);
+  const render = () => { hook = 0; return context.Activities(); };
+  const walk = (node) => !node || typeof node !== 'object' ? [] : [node, ...(node.children || []).flat(Infinity).flatMap(walk)];
+  const rows = (tree) => walk(tree).filter((node) => node.type === 'tr' && node.props.key).map((node) => node.props.key);
+  const set = (id, value) => { const tree = render(); walk(tree).find((node) => node.props.id === id).props.onChange({ target: { value } }); };
+  assert.equal(rows(render()).length, 6);
+  set('activity-search', ' ADAMS ');
+  set('activity-grade', 'Grade 1');
+  set('activity-type', 'French');
+  set('activity-owing', 'owing');
+  assert.deepEqual(rows(render()), ['Frenchone']);
+  set('activity-owing', 'clear');
+  assert.deepEqual(rows(render()), []);
+  set('activity-grade', '');
+  assert.deepEqual(rows(render()), ['Frenchtwo']);
+  set('activity-owing', '');
+  assert.deepEqual(rows(render()), ['Frenchone', 'Frenchtwo', 'Frenchthree']);
+});
+
 test('fee table displays charge, three term amounts, total paid and workbook balance', () => {
   const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
   const start = html.indexOf('  function FeesPanel() {');

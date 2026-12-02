@@ -18,6 +18,12 @@ Students can be sorted by grade (girls first, then surname), name, surname or ba
 
 New applications include an editable application date and the intended year the learner starts the applied grade, defaulting to today and the current year. Both are shown in Admissions. Confirming an application copies its starting year to the student record without changing the existing enrollment-date or active-status behavior. Older applications without a starting year display a dash.
 
+Administrators can edit application details using **Edit**. For an application linked to an enrolled student, changed matching details are also updated on the student record; other student details are preserved. The application date is not a student's enrollment date. If the linked student is missing, editing is blocked until the record is restored. Edits require a shared Supabase connection and report errors with a retry option if the save cannot be confirmed.
+
+## Co-curricular filters
+
+The learner activity balance table can be filtered by learner name, grade, activity and balance. Balance filters use the displayed activity balance, including workbook snapshots and subsequent payments. Records without a known balance are excluded from both owing and not owing results.
+
 ## Payslips
 
 In **HR & Staff Management → Payroll**, administrators can run payroll and download each staff member's payslip as a PDF; directors can download recorded payslips. New payroll runs save each employee's salary and details as a snapshot, so later staff edits do not change past payslips. The document shows the recorded monthly salary only; deductions, allowances and net pay are not captured by the system. Earlier payroll runs did not record individual amounts and therefore cannot produce reliable payslips. PDFs are generated in the browser and are not uploaded or emailed.

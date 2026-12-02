@@ -1604,13 +1604,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       }
     ))), /* @__PURE__ */ React.createElement("div", { className: "grid-2" }, /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("div", { className: "card-h" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", null, "Fees Collection"), /* @__PURE__ */ React.createElement("span", { className: "muted-s" }, money(total), " collected in ", year)), /* @__PURE__ */ React.createElement("select", { className: "select sm", value: range, onChange: (e) => setRange(e.target.value), "aria-label": "Year" }, /* @__PURE__ */ React.createElement("option", { value: "this" }, "This Year"), /* @__PURE__ */ React.createElement("option", { value: "last" }, "Last Year"))), /* @__PURE__ */ React.createElement(BarChart, { labels: MONTHS, series: [{ name: "Collected", color: "var(--s1)", values: collected }], tipFmt: (v) => money(v) })), /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("div", { className: "card-h" }, /* @__PURE__ */ React.createElement("h2", null, "Quick Links")), /* @__PURE__ */ React.createElement("ul", { className: "links" }, [["students", "Student Records", "students"], ["exams", "Exam Management", "exams"], ["fees", "Fee Collection", "fees"], ["reports", "Reports", "reports"]].map(([r, l, ic]) => /* @__PURE__ */ React.createElement("li", { key: r }, /* @__PURE__ */ React.createElement("button", { onClick: () => go(r) }, /* @__PURE__ */ React.createElement("span", { className: "ql-i" }, /* @__PURE__ */ React.createElement(Icon, { name: ic, size: 18 })), l, /* @__PURE__ */ React.createElement(Icon, { name: "right", size: 16, className: "chev" }))))))));
   }
-  function useConfirmedStudentChange(db, set) {
+  function useConfirmedStudentChange(db, set, collection = "students") {
     const [pending, setPending] = React.useState(null);
     const [error, setError] = React.useState("");
     const [attempt, setAttempt] = React.useState(0);
     const started = React.useRef(-1);
     React.useEffect(() => {
-      if (!pending || db.students === pending.before || started.current === attempt) return;
+      if (!pending || db[collection] === pending.before || started.current === attempt) return;
       started.current = attempt;
       (async () => {
         try {
@@ -1621,7 +1621,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
           setError("");
           pending.onSaved();
         } catch (failure) {
-          const message = `Student changes have not been confirmed in Supabase. Retry saves the previously submitted details: ${failure.message || failure}`;
+          const message = `${collection === "apps" ? "Application" : "Student"} changes have not been confirmed in Supabase. Retry saves the previously submitted details: ${failure.message || failure}`;
           setError(message);
           window.jcmShowSyncNotice?.(message, "error");
         }
@@ -1635,11 +1635,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         return;
       }
       if (!window.jcmSupabase?.enabled || !window.jcmSupabase.hydrated) {
-        setError("Connect and sign in to the shared Supabase database before saving student changes.");
+        setError(`Connect and sign in to the shared Supabase database before saving ${collection === "apps" ? "application" : "student"} changes.`);
         return;
       }
       setError("");
-      setPending({ before: db.students, onSaved });
+      setPending({ before: db[collection], onSaved });
       set(change);
       setAttempt((value) => value + 1);
     };
@@ -1830,18 +1830,51 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       return /* @__PURE__ */ React.createElement("tr", { key: s.id, className: "click", onClick: () => openProfile(s.id) }, /* @__PURE__ */ React.createElement("td", null, offset + index + 1), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", { className: "who" }, /* @__PURE__ */ React.createElement(Avatar, { name: s.name }), s.name, /* @__PURE__ */ React.createElement("small", { className: "mono" }, admissionNumber(s)))), /* @__PURE__ */ React.createElement("td", null, s.grade, /* @__PURE__ */ React.createElement("small", { className: "sub" }, campusName(s.campus).replace("JCM ", ""))), /* @__PURE__ */ React.createElement("td", null, s.guardian, /* @__PURE__ */ React.createElement("small", { className: "sub" }, s.phone)), /* @__PURE__ */ React.createElement("td", null, s.status !== "Active" ? "—" : Number(s.scholarshipPercent || 0) >= 100 ? /* @__PURE__ */ React.createElement(Pill, { tone: "good" }, "Sponsored") : b > 0 ? /* @__PURE__ */ React.createElement(Pill, { tone: "crit" }, money(b), " due") : /* @__PURE__ */ React.createElement(Pill, { tone: "good" }, "Paid up")), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(StatusPill, { s: s.status })));
     })))), pager), form && /* @__PURE__ */ React.createElement(StudentForm, { onClose: () => setForm(false) }));
   }
-  function ApplicationForm({ onClose }) {
+  function ApplicationForm({ onClose, application = null }) {
     const { db, set, toast } = useApp();
-    const [f, setF] = useState2({ name: "", gender: "Female", dob: "", program: "Grade 1", guardian: "", phone: "", date: TODAY, startYear: String(YEAR) });
+    const confirmed = useConfirmedStudentChange(db, set, "apps");
+    const [f, setF] = useState2(application ? {
+      name: application.name || "", gender: application.gender || "", dob: application.dob || "",
+      program: application.program || "", guardian: application.guardian || "", phone: application.phone || "",
+      date: application.date || "", startYear: application.startYear == null ? "" : String(application.startYear)
+    } : { name: "", gender: "Female", dob: "", program: "Grade 1", guardian: "", phone: "", date: TODAY, startYear: String(YEAR) });
     const [err, setErr] = useState2("");
     const up = (k) => (e) => setF({ ...f, [k]: e.target.value });
     const save = () => {
+      if (application && confirmed.error && confirmed.pending) return confirmed.submit(null, null);
       if (!f.name.trim()) return setErr("Enter the applicant’s full name.");
       if (!f.dob) return setErr("Enter a date of birth.");
       if (!f.guardian.trim() || !f.phone.trim()) return setErr("Enter a guardian and a contact number.");
       const applicationDate = new Date(f.date);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date) || !Number.isFinite(applicationDate.getTime()) || applicationDate.toISOString().slice(0, 10) !== f.date) return setErr("Enter a valid application date.");
-      if (!/^\d{4}$/.test(f.startYear) || Number(f.startYear) < 1900) return setErr("Enter a valid four-digit starting year.");
+      if ((!application || f.startYear) && (!/^\d{4}$/.test(f.startYear) || Number(f.startYear) < 1900)) return setErr("Enter a valid four-digit starting year.");
+      if (!f.program) return setErr("Select the applied grade.");
+      if (application) {
+        if (window.__jcmSession?.role !== "Admin") return setErr("Only an administrator can edit applications.");
+        const current = db.apps.find((item) => item.id === application.id);
+        if (!current) return setErr("This application no longer exists.");
+        if (current.studentId && !db.students.some((student) => student.id === current.studentId)) return setErr("The linked student record could not be found. Restore it before editing this application.");
+        const values = { ...f, name: f.name.trim(), guardian: f.guardian.trim(), phone: f.phone.trim(), startYear: f.startYear ? Number(f.startYear) : null };
+        const changes = {};
+        Object.keys(values).forEach((key) => {
+          if ((application[key] ?? (key === "startYear" ? null : "")) !== values[key]) changes[key] = values[key];
+        });
+        if (changes.program) changes.campus = CAMPUSES.find((campus) => campus.id === current.campus && campus.grades.includes(changes.program))?.id || campusOfGrade(changes.program);
+        const studentChanges = {};
+        for (const key of ["name", "gender", "dob", "guardian", "phone", "campus", "startYear"]) {
+          if (Object.prototype.hasOwnProperty.call(changes, key)) studentChanges[key] = changes[key];
+        }
+        if (changes.program) studentChanges.grade = changes.program;
+        confirmed.submit((p) => ({
+          ...p,
+          apps: p.apps.map((item) => item.id === application.id ? { ...item, ...changes } : item),
+          students: current.studentId ? p.students.map((student) => student.id === current.studentId ? { ...student, ...studentChanges } : student) : p.students
+        }), () => {
+          toast("Application updated" + (current.studentId ? " with linked student details" : ""));
+          onClose();
+        });
+        return;
+      }
       const id = nextId(db.apps, "APP");
       set((p) => ({ ...p, apps: [...p.apps, { ...f, id, name: f.name.trim(), campus: campusOfGrade(f.program), startYear: Number(f.startYear), status: "Pending", studentId: null }] }));
       toast("Application " + id + " received");
@@ -1850,11 +1883,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return /* @__PURE__ */ React.createElement(
       Modal,
       {
-        title: "New application",
-        onClose,
-        footer: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "err" }, err), /* @__PURE__ */ React.createElement("button", { className: "btn ghost", onClick: onClose }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: save }, "Submit application"))
+        title: application ? "Edit application" : "New application",
+        onClose: () => { if (!confirmed.saving) onClose(); },
+        footer: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "err", role: "alert" }, confirmed.error || err), /* @__PURE__ */ React.createElement("button", { className: "btn ghost", onClick: onClose, disabled: !!application && confirmed.saving }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: save, disabled: !!application && confirmed.saving }, confirmed.saving ? "Saving..." : confirmed.error && confirmed.pending ? "Retry save" : application ? "Save changes" : "Submit application"))
       },
-      /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "Applicant’s full name", span: true }, /* @__PURE__ */ React.createElement("input", { id: "ap-name", className: "input", value: f.name, onChange: up("name"), autoFocus: true })), /* @__PURE__ */ React.createElement(Field, { label: "Gender" }, /* @__PURE__ */ React.createElement("select", { id: "ap-gender", className: "select", value: f.gender, onChange: up("gender") }, /* @__PURE__ */ React.createElement("option", null, "Female"), /* @__PURE__ */ React.createElement("option", null, "Male"))), /* @__PURE__ */ React.createElement(Field, { label: "Date of birth" }, /* @__PURE__ */ React.createElement("input", { id: "ap-dob", type: "date", className: "input", value: f.dob, max: TODAY, onChange: up("dob") })), /* @__PURE__ */ React.createElement(Field, { label: "Application date" }, /* @__PURE__ */ React.createElement("input", { id: "ap-date", type: "date", className: "input", value: f.date, onChange: up("date") })), /* @__PURE__ */ React.createElement(Field, { label: "Starting year for applied grade" }, /* @__PURE__ */ React.createElement("input", { id: "ap-start-year", type: "number", min: 1900, max: 9999, step: 1, className: "input", value: f.startYear, onChange: up("startYear") })), /* @__PURE__ */ React.createElement(Field, { label: "Applying for", span: true }, /* @__PURE__ */ React.createElement("select", { id: "ap-program", className: "select", value: f.program, onChange: up("program") }, /* @__PURE__ */ React.createElement(GradeOptions, null))), /* @__PURE__ */ React.createElement(Field, { label: "Parent / guardian" }, /* @__PURE__ */ React.createElement("input", { id: "ap-guardian", className: "input", value: f.guardian, onChange: up("guardian") })), /* @__PURE__ */ React.createElement(Field, { label: "Phone" }, /* @__PURE__ */ React.createElement("input", { id: "ap-phone", className: "input", value: f.phone, onChange: up("phone") })))
+      /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "Applicant’s full name", span: true }, /* @__PURE__ */ React.createElement("input", { id: "ap-name", className: "input", value: f.name, onChange: up("name"), autoFocus: true })), /* @__PURE__ */ React.createElement(Field, { label: "Gender" }, /* @__PURE__ */ React.createElement("select", { id: "ap-gender", className: "select", value: f.gender, onChange: up("gender") }, /* @__PURE__ */ React.createElement("option", { value: "" }, "Not specified"), /* @__PURE__ */ React.createElement("option", null, "Female"), /* @__PURE__ */ React.createElement("option", null, "Male"))), /* @__PURE__ */ React.createElement(Field, { label: "Date of birth" }, /* @__PURE__ */ React.createElement("input", { id: "ap-dob", type: "date", className: "input", value: f.dob, max: TODAY, onChange: up("dob") })), /* @__PURE__ */ React.createElement(Field, { label: "Application date" }, /* @__PURE__ */ React.createElement("input", { id: "ap-date", type: "date", className: "input", value: f.date, onChange: up("date") })), /* @__PURE__ */ React.createElement(Field, { label: "Starting year for applied grade" }, /* @__PURE__ */ React.createElement("input", { id: "ap-start-year", type: "number", min: 1900, max: 9999, step: 1, className: "input", value: f.startYear, onChange: up("startYear") })), /* @__PURE__ */ React.createElement(Field, { label: "Applying for", span: true }, /* @__PURE__ */ React.createElement("select", { id: "ap-program", className: "select", value: f.program, onChange: up("program") }, /* @__PURE__ */ React.createElement(GradeOptions, null))), /* @__PURE__ */ React.createElement(Field, { label: "Parent / guardian" }, /* @__PURE__ */ React.createElement("input", { id: "ap-guardian", className: "input", value: f.guardian, onChange: up("guardian") })), /* @__PURE__ */ React.createElement(Field, { label: "Phone" }, /* @__PURE__ */ React.createElement("input", { id: "ap-phone", className: "input", value: f.phone, onChange: up("phone") })))
     );
   }
   function Admissions() {
@@ -1862,6 +1895,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const [f, setF] = useState2("All");
     const [q, setQ] = useState2("");
     const [form, setForm] = useState2(false);
+    const [editing, setEditing] = useState2(null);
+    const canEdit = window.__jcmSession?.role === "Admin";
     const counts = {};
     APP_STATUSES.forEach((s) => {
       counts[s] = d.apps.filter((a) => a.status === s).length;
@@ -1886,7 +1921,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       set((p) => ({ ...p, apps: p.apps.filter((a) => a.id !== app.id) }));
       toast("Application removed");
     };
-    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { title: "Admissions", sub: "Review applications and enrol confirmed learners" }, /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setForm(true) }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 16 }), "New application")), /* @__PURE__ */ React.createElement("div", { className: "chips" }, ["All", ...APP_STATUSES].map((s) => /* @__PURE__ */ React.createElement("button", { key: s, className: "chip" + (f === s ? " on" : ""), onClick: () => setF(s) }, s, /* @__PURE__ */ React.createElement("b", null, s === "All" ? d.apps.length : counts[s])))), /* @__PURE__ */ React.createElement("section", { className: "card flush" }, /* @__PURE__ */ React.createElement("div", { className: "toolbar" }, /* @__PURE__ */ React.createElement("div", { className: "search" }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 16 }), /* @__PURE__ */ React.createElement("input", { id: "adm-q", placeholder: "Search applicant, guardian or reference", value: q, onChange: (e) => setQ(e.target.value) }))), rows.length === 0 ? /* @__PURE__ */ React.createElement(Empty, { icon: "admissions", title: "No applications here", text: "Change the filter or add a new application." }) : /* @__PURE__ */ React.createElement("div", { className: "tbl-wrap" }, /* @__PURE__ */ React.createElement("table", { className: "tbl" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Applicant"), /* @__PURE__ */ React.createElement("th", null, "Applying for"), /* @__PURE__ */ React.createElement("th", null, "Guardian"), /* @__PURE__ */ React.createElement("th", null, "Applied"), /* @__PURE__ */ React.createElement("th", null, "Starting year"), /* @__PURE__ */ React.createElement("th", null, "Decision"), /* @__PURE__ */ React.createElement("th", null))), /* @__PURE__ */ React.createElement("tbody", null, rows.map((a) => /* @__PURE__ */ React.createElement("tr", { key: a.id }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", { className: "who" }, /* @__PURE__ */ React.createElement(Avatar, { name: a.name }), a.name, /* @__PURE__ */ React.createElement("small", { className: "mono" }, a.id))), /* @__PURE__ */ React.createElement("td", null, a.program, /* @__PURE__ */ React.createElement("small", { className: "sub" }, campusName(a.campus).replace("JCM ", ""))), /* @__PURE__ */ React.createElement("td", null, a.guardian, /* @__PURE__ */ React.createElement("small", { className: "sub" }, a.phone)), /* @__PURE__ */ React.createElement("td", null, fmtDate(a.date)), /* @__PURE__ */ React.createElement("td", null, a.startYear ?? "—"), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("select", { className: "select status s-" + a.status.toLowerCase(), value: a.status, onChange: (e) => change(a, e.target.value), "aria-label": "Decision for " + a.name }, APP_STATUSES.map((s) => /* @__PURE__ */ React.createElement("option", { key: s }, s))), a.studentId && /* @__PURE__ */ React.createElement("button", { className: "link sm", onClick: () => openProfile(a.studentId) }, a.studentId)), /* @__PURE__ */ React.createElement("td", { className: "r" }, !a.studentId && /* @__PURE__ */ React.createElement("button", { className: "ib", onClick: () => remove(a), "aria-label": "Remove " + a.name }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 17 })))))))), pager), form && /* @__PURE__ */ React.createElement(ApplicationForm, { onClose: () => setForm(false) }));
+    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { title: "Admissions", sub: "Review applications and enrol confirmed learners" }, /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setForm(true) }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 16 }), "New application")), /* @__PURE__ */ React.createElement("div", { className: "chips" }, ["All", ...APP_STATUSES].map((s) => /* @__PURE__ */ React.createElement("button", { key: s, className: "chip" + (f === s ? " on" : ""), onClick: () => setF(s) }, s, /* @__PURE__ */ React.createElement("b", null, s === "All" ? d.apps.length : counts[s])))), /* @__PURE__ */ React.createElement("section", { className: "card flush" }, /* @__PURE__ */ React.createElement("div", { className: "toolbar" }, /* @__PURE__ */ React.createElement("div", { className: "search" }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 16 }), /* @__PURE__ */ React.createElement("input", { id: "adm-q", placeholder: "Search applicant, guardian or reference", value: q, onChange: (e) => setQ(e.target.value) }))), rows.length === 0 ? /* @__PURE__ */ React.createElement(Empty, { icon: "admissions", title: "No applications here", text: "Change the filter or add a new application." }) : /* @__PURE__ */ React.createElement("div", { className: "tbl-wrap" }, /* @__PURE__ */ React.createElement("table", { className: "tbl" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Applicant"), /* @__PURE__ */ React.createElement("th", null, "Applying for"), /* @__PURE__ */ React.createElement("th", null, "Guardian"), /* @__PURE__ */ React.createElement("th", null, "Applied"), /* @__PURE__ */ React.createElement("th", null, "Starting year"), /* @__PURE__ */ React.createElement("th", null, "Decision"), /* @__PURE__ */ React.createElement("th", null))), /* @__PURE__ */ React.createElement("tbody", null, rows.map((a) => /* @__PURE__ */ React.createElement("tr", { key: a.id }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", { className: "who" }, /* @__PURE__ */ React.createElement(Avatar, { name: a.name }), a.name, /* @__PURE__ */ React.createElement("small", { className: "mono" }, a.id))), /* @__PURE__ */ React.createElement("td", null, a.program, /* @__PURE__ */ React.createElement("small", { className: "sub" }, campusName(a.campus).replace("JCM ", ""))), /* @__PURE__ */ React.createElement("td", null, a.guardian, /* @__PURE__ */ React.createElement("small", { className: "sub" }, a.phone)), /* @__PURE__ */ React.createElement("td", null, fmtDate(a.date)), /* @__PURE__ */ React.createElement("td", null, a.startYear ?? "—"), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("select", { className: "select status s-" + a.status.toLowerCase(), value: a.status, onChange: (e) => change(a, e.target.value), "aria-label": "Decision for " + a.name }, APP_STATUSES.map((s) => /* @__PURE__ */ React.createElement("option", { key: s }, s))), a.studentId && /* @__PURE__ */ React.createElement("button", { className: "link sm", onClick: () => openProfile(a.studentId) }, a.studentId)), /* @__PURE__ */ React.createElement("td", { className: "r" }, canEdit && React.createElement("button", { className: "link sm", onClick: () => setEditing(a), "aria-label": "Edit application for " + a.name }, "Edit"), !a.studentId && /* @__PURE__ */ React.createElement("button", { className: "ib", onClick: () => remove(a), "aria-label": "Remove " + a.name }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 17 })))))))), pager), form && /* @__PURE__ */ React.createElement(ApplicationForm, { onClose: () => setForm(false) }), editing && React.createElement(ApplicationForm, { application: editing, onClose: () => setEditing(null) }));
   }
   var CODES = [["P", "Present"], ["A", "Absent"], ["L", "Leave"]];
   function Attendance() {
@@ -2925,7 +2960,12 @@ Amount: ${money(p.amount)}`;
     const { db, d, set, toast } = useApp();
     const admin = window.__jcmSession?.role === "Admin";
     const [f, setF] = useState4({ type: "French", studentId: d.students[0]?.id || "", fee: "", amount: "", date: TODAY });
+    const [query, setQuery] = useState4("");
+    const [grade, setGrade] = useState4("");
+    const [activity, setActivity] = useState4("");
+    const [owing, setOwing] = useState4("");
     const rows = db.activities || [];
+    const grades = [...new Set(d.students.map((student) => student.grade).filter(Boolean))];
     const add = () => {
       if (!admin || !f.studentId || !(Number(f.amount) > 0) || !(Number(f.fee) > 0)) return;
       set((previous) => ({ ...previous, activities: [...(previous.activities || []), { ...f, id: nextId(previous.activities || [], "ACT", 4), fee: Number(f.fee), amount: Number(f.amount) }] }));
@@ -2944,9 +2984,16 @@ Amount: ${money(p.amount)}`;
           h(Field, { label: "Date" }, h("input", { className: "input", type: "date", value: f.date, onChange: (event) => setF({ ...f, date: event.target.value }) })),
           h("button", { className: "btn", onClick: add }, "Record payment"))),
       h("section", { className: "card flush" }, h("div", { className: "card-h pad" }, h("div", null, h("h2", null, "Learner activity balances"), h("p", { className: "muted-s" }, "Term payments use the current year. Older synced term figures may require another workbook sync before later local payments can be allocated to terms."))),
+        h("div", { className: "toolbar" },
+          h("div", { className: "search" }, h("input", { id: "activity-search", placeholder: "Search learner name", "aria-label": "Search learner name", value: query, onChange: (event) => setQuery(event.target.value) })),
+          h("select", { id: "activity-grade", className: "select", "aria-label": "Filter by grade", value: grade, onChange: (event) => setGrade(event.target.value) }, h("option", { value: "" }, "All grades"), grades.map((value) => h("option", { key: value, value }, value))),
+          h("select", { id: "activity-type", className: "select", "aria-label": "Filter by activity", value: activity, onChange: (event) => setActivity(event.target.value) }, h("option", { value: "" }, "All activities"), h("option", { value: "French" }, "French"), h("option", { value: "Swimming" }, "Swimming")),
+          h("select", { id: "activity-owing", className: "select", "aria-label": "Filter by balance", value: owing, onChange: (event) => setOwing(event.target.value) }, h("option", { value: "" }, "All balances"), h("option", { value: "owing" }, "Owing"), h("option", { value: "clear" }, "Not owing"))),
         h("div", { className: "tbl-wrap" }, h("table", { className: "tbl" },
           h("thead", null, h("tr", null, ["Learner", "Category", "Supposed to pay", "Term 1 paid", "Term 2 paid", "Term 3 paid", "Total paid", "Total balance", "Last paid"].map((label) => h("th", { key: label }, label)))),
-          h("tbody", null, ["French", "Swimming"].flatMap((type) => d.students.map((student) => {
+          h("tbody", null, ["French", "Swimming"].filter((type) => !activity || type === activity).flatMap((type) => d.students.filter((student) =>
+            (!grade || student.grade === grade) && (!query.trim() || (student.name || "").toLowerCase().includes(query.trim().toLowerCase()))
+          ).map((student) => {
             const payments = rows.filter((entry) => entry.studentId === student.id && entry.type === type);
             const snapshot = db.workbookSummaries?.[student.id]?.year === YEAR ? db.workbookSummaries[student.id][type] : null;
             const localTotal = payments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
@@ -2959,6 +3006,8 @@ Amount: ${money(p.amount)}`;
               : localTerms;
             const charge = snapshot?.charge ?? payments[0]?.fee;
             const balance = snapshot?.balance != null ? snapshot.balance - (yearTotal - (snapshot.balanceBaseline ?? snapshot.baseline ?? yearTotal)) : (payments[0]?.fee ?? 0) - localTotal;
+            const balanceKnown = snapshot?.balance != null || payments[0]?.fee != null;
+            if (owing && (!balanceKnown || (owing === "owing" ? balance <= 0 : balance > 0))) return null;
             const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
             return h("tr", { key: type + student.id }, h("td", null, student.name, h("small", { className: "sub" }, student.grade)), h("td", null, type),
               h("td", null, charge == null ? "—" : money(charge)),
