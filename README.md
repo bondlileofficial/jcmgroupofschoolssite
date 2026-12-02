@@ -12,6 +12,10 @@ Students can be sorted by grade (girls first, then surname), name, surname or ba
 
 New applications include an editable application date and the intended year the learner starts the applied grade, defaulting to today and the current year. Both are shown in Admissions. Confirming an application copies its starting year to the student record without changing the existing enrollment-date or active-status behavior. Older applications without a starting year display a dash.
 
+## Payslips
+
+In **HR & Staff Management → Payroll**, administrators can run payroll and download each staff member's payslip as a PDF; directors can download recorded payslips. New payroll runs save each employee's salary and details as a snapshot, so later staff edits do not change past payslips. The document shows the recorded monthly salary only; deductions, allowances and net pay are not captured by the system. Earlier payroll runs did not record individual amounts and therefore cannot produce reliable payslips. PDFs are generated in the browser and are not uploaded or emailed.
+
 ## Profile pictures
 
 Run [supabase-profile-pictures.sql](supabase-profile-pictures.sql) in the Supabase SQL Editor for the dashboard's project before deploying this feature. Signed-in Supabase users can choose **Upload profile picture** under **Settings**, upload a JPEG, PNG or WebP image up to 8 MB, adjust its zoom and position, and save the square crop. The 256-pixel JPEG is stored in `jcm_user_profiles`; row-level security limits each account to its own picture. Profile pictures require Supabase sign-in and are not saved for local demo accounts. The picture appears in place of the logo on the user's own dashboard; the logo returns when no picture is available.

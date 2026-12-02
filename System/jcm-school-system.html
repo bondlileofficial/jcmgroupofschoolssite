@@ -11,6 +11,8 @@
 <script src="jcm-primary-fees.js"></script>
 <script src="jcm-workbook-sync.js"></script>
 <script src="jcm-student-tools.js"></script>
+<script src="../js/vendor/jspdf.umd.min.js"></script>
+<script src="jcm-payslip.js"></script>
 <script src="jcm-profile-picture.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -2595,29 +2597,59 @@ Amount: ${money(p.amount)}`;
   var daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5) + 1;
   function Payroll() {
     const { db, d, set, toast } = useApp();
-    const months = [];
-    for (let m = 0; m <= (/* @__PURE__ */ new Date()).getMonth(); m++) months.push(`${YEAR}-${pad(m + 1)}`);
-    const [month, setMonth] = useState4(months[months.length - 1]);
-    const paid = db.payrolls.some((p) => p.month === month);
+    const [error, setError] = useState4("");
+    const currentMonth = TODAY.slice(0, 7);
+    const months = [...new Set([...Array.from({ length: Number(currentMonth.slice(5)) }, (_, index) => `${YEAR}-${pad(index + 1)}`), ...db.payrolls.map((p) => p.month).filter((m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m))])].sort().reverse();
+    const [month, setMonth] = useState4(currentMonth);
+    const payroll = db.payrolls.find((p) => p.month === month);
     const active = db.staff.filter((s) => s.status === "Active");
     const byCampus = CAMPUSES.map((c) => {
-      const l = active.filter((s) => s.campus === c.id);
-      return { c, n: l.length, total: l.reduce((a, s) => a + s.salary, 0) };
+      const members = active.filter((s) => s.campus === c.id);
+      return { c, n: members.length, total: members.reduce((sum, s) => sum + Number(s.salary || 0), 0) };
     });
-    const grand = byCampus.reduce((a, x) => a + x.total, 0);
-    const label = `${MONTHS_LONG[parseInt(month.slice(5), 10) - 1]} ${month.slice(0, 4)}`;
+    const grand = byCampus.reduce((sum, item) => sum + item.total, 0);
+    const label = (value) => `${MONTHS_LONG[Number(value.slice(5)) - 1] || value.slice(5)} ${value.slice(0, 4)}`;
     const run = () => {
-      set((p) => {
-        const exp = [...p.expenses];
-        byCampus.forEach((x) => {
-          if (x.total > 0) exp.push({ id: nextId(exp, "EXP", 5), date: TODAY, category: "Salaries", campus: x.c.id, description: "Payroll " + label, amount: x.total });
+      if (window.__jcmSession?.role !== "Admin") return setError("Only administrators can run payroll.");
+      if (payroll) return setError("Payroll has already been recorded for this month.");
+      try {
+        const entries = window.JCMPayslip.snapshot(active, db.school.name);
+        set((previous) => {
+          if (previous.payrolls.some((p) => p.month === month)) return previous;
+          const expenses = [...previous.expenses];
+          byCampus.forEach((item) => {
+            if (item.total > 0) expenses.push({ id: nextId(expenses, "EXP", 5), date: TODAY, category: "Salaries", campus: item.c.id, description: "Payroll " + label(month), amount: item.total });
+          });
+          return { ...previous, payrolls: [...previous.payrolls, { month, date: TODAY, entries }], expenses };
         });
-        return { ...p, payrolls: [...p.payrolls, { month, date: TODAY }], expenses: exp };
-      });
-      toast(`Payroll for ${label} posted: ${money(grand)}`);
+        setError("");
+        toast(`Payroll for ${label(month)} posted: ${money(grand)}`);
+      } catch (failure) { setError(failure.message || "Payroll could not be recorded."); }
     };
-    const list = d.staff.filter((s) => s.status === "Active").sort(sortByName3);
-    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "toolbar card-bar" }, /* @__PURE__ */ React.createElement("select", { id: "pay-month", className: "select", value: month, onChange: (e) => setMonth(e.target.value), "aria-label": "Month" }, months.map((m) => /* @__PURE__ */ React.createElement("option", { key: m, value: m }, MONTHS_LONG[parseInt(m.slice(5), 10) - 1], " ", m.slice(0, 4)))), paid ? /* @__PURE__ */ React.createElement(Pill, { tone: "good" }, "Paid") : /* @__PURE__ */ React.createElement(Pill, { tone: "warn" }, "Not yet run"), /* @__PURE__ */ React.createElement("div", { className: "grow" }), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: paid || grand === 0, onClick: run }, "Run payroll · ", money(grand))), /* @__PURE__ */ React.createElement("div", { className: "kpis three" }, byCampus.map((x) => /* @__PURE__ */ React.createElement("div", { key: x.c.id, className: "kpi static t-blue" }, /* @__PURE__ */ React.createElement("span", { className: "kpi-t" }, /* @__PURE__ */ React.createElement("small", null, x.c.name), /* @__PURE__ */ React.createElement("b", null, money(x.total)), /* @__PURE__ */ React.createElement("em", null, x.n, " staff"))))), /* @__PURE__ */ React.createElement("section", { className: "card flush" }, /* @__PURE__ */ React.createElement("div", { className: "card-h pad" }, /* @__PURE__ */ React.createElement("h2", null, "Salary schedule"), /* @__PURE__ */ React.createElement("span", { className: "muted-s" }, "Running payroll posts all campuses")), /* @__PURE__ */ React.createElement("div", { className: "tbl-wrap" }, /* @__PURE__ */ React.createElement("table", { className: "tbl compact" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Staff"), /* @__PURE__ */ React.createElement("th", null, "Title"), /* @__PURE__ */ React.createElement("th", null, "Campus"), /* @__PURE__ */ React.createElement("th", { className: "r" }, "Monthly salary"))), /* @__PURE__ */ React.createElement("tbody", null, list.map((s) => /* @__PURE__ */ React.createElement("tr", { key: s.id }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", { className: "who" }, /* @__PURE__ */ React.createElement(Avatar, { name: s.name, size: 28 }), s.name)), /* @__PURE__ */ React.createElement("td", null, s.role), /* @__PURE__ */ React.createElement("td", null, campusName(s.campus).replace("JCM ", "")), /* @__PURE__ */ React.createElement("td", { className: "r num" }, money(s.salary)))))))));
+    const download = (entry) => {
+      try {
+        window.JCMPayslip.download(window.jspdf?.jsPDF, payroll, entry, campusName);
+        setError("");
+      } catch (failure) { setError(failure.message || "Could not download the payslip."); }
+    };
+    const entries = payroll?.entries;
+    const list = entries ? entries.filter((entry) => d.inC(entry.campus)).sort((a, b) => a.name.localeCompare(b.name)) : d.staff.filter((s) => s.status === "Active").sort(sortByName3);
+    return React.createElement(React.Fragment, null,
+      React.createElement("div", { className: "toolbar card-bar" },
+        React.createElement("select", { id: "pay-month", className: "select", value: month, onChange: (event) => { setMonth(event.target.value); setError(""); }, "aria-label": "Month" }, months.map((m) => React.createElement("option", { key: m, value: m }, label(m)))),
+        React.createElement(Pill, { tone: payroll ? "good" : "warn" }, payroll ? "Paid" : "Not yet run"),
+        React.createElement("div", { className: "grow" }),
+        React.createElement("button", { className: "btn", disabled: !!payroll || grand === 0, onClick: run }, "Run payroll - ", money(grand))),
+      error && React.createElement("p", { className: "err", role: "alert" }, error),
+      React.createElement("div", { className: "kpis three" }, byCampus.map((item) => React.createElement("div", { key: item.c.id, className: "kpi static t-blue" }, React.createElement("span", { className: "kpi-t" }, React.createElement("small", null, item.c.name), React.createElement("b", null, money(item.total)), React.createElement("em", null, item.n, " current staff"))))),
+      React.createElement("section", { className: "card flush" },
+        React.createElement("div", { className: "card-h pad" }, React.createElement("h2", null, payroll && entries ? "Recorded payroll" : "Salary schedule"), React.createElement("span", { className: "muted-s" }, payroll && !entries ? "Payslips unavailable: this payroll has no saved individual salaries." : payroll ? "Amounts saved when payroll was run." : "Run payroll to save individual payslips.")),
+        React.createElement("div", { className: "tbl-wrap" }, React.createElement("table", { className: "tbl compact" },
+          React.createElement("thead", null, React.createElement("tr", null, ["Staff", "Title", "Campus", "Monthly salary", "Payslip"].map((heading) => React.createElement("th", { key: heading }, heading)))),
+          React.createElement("tbody", null, list.map((person) => React.createElement("tr", { key: person.staffId || person.id },
+            React.createElement("td", null, React.createElement("span", { className: "who" }, React.createElement(Avatar, { name: person.name, size: 28 }), person.name)),
+            React.createElement("td", null, person.role), React.createElement("td", null, campusName(person.campus).replace("JCM ", "")), React.createElement("td", { className: "num" }, money(person.salary)),
+            React.createElement("td", null, entries && React.createElement("button", { className: "btn sm ghost", onClick: () => download(person), "aria-label": "Download payslip for " + person.name }, "Download PDF")))))))));
   }
   function HR() {
     const { db, d, set, toast, campus } = useApp();
