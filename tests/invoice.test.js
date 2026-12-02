@@ -69,6 +69,7 @@ test('fees page limits bulk invoices to filtered primary learners and offers ind
   let hook = 0;
   const context = {
     React: { Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }) },
+    usePaged: (list) => ({ rows: list, offset: 0, pager: null }),
     useState4: (v) => { const i = hook++; if (!(i in slots)) slots[i] = v; return [slots[i], (value) => { slots[i] = value; }]; },
     useApp: () => ({ db: { students, payments: [] }, d: { due: () => 100, balance: () => 20, sheetPaid: () => null, paid: {} }, set() {}, campus: 'all' }),
     window: { __jcmSession: { role: 'Admin' } }, YEAR: 2026, TERM: 1, TODAY: '2026-01-01', CAMPUSES: [],

@@ -23,6 +23,7 @@ Administrators can edit application details using **Edit**. For an application l
 ## Co-curricular filters
 
 The learner activity balance table can be filtered by learner name, grade, activity and balance. Balance filters use the displayed activity balance, including workbook snapshots and subsequent payments. Records without a known balance are excluded from both owing and not owing results.
+The Fees page also filters by parent or guardian, phone number, gender and owing status, in addition to its existing term, campus, name and grade filters. Both tables show up to 12 learners per page; matching French and swimming rows stay on the same page. Fees totals and bulk invoices use all matching learners, not only the current page.
 
 ## Payslips
 

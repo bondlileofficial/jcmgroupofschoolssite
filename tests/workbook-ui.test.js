@@ -98,6 +98,7 @@ test('activities show workbook owing and later payment changes independently', (
   const context = {
     h: (type, props, ...children) => ({ type, props: props || {}, children }),
     React: { Fragment: 'fragment' }, useState4: (v) => [v, () => {}],
+    usePaged: (list) => ({ rows: list, pager: null }), Empty: 'Empty',
     useApp: () => ({ db, d: { students: [student] }, set: () => {}, toast: () => {} }),
     window: { __jcmSession: { role: 'Teacher' }, JCMWorkbookSync: sync },
     YEAR: 2026, TODAY: '2026-03-01', PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton',
@@ -138,6 +139,7 @@ test('activity filters combine learner, grade, activity and actual balance', () 
   const context = {
     h: (type, props, ...children) => ({ type, props: props || {}, children }),
     React: { Fragment: 'fragment' },
+    usePaged: (list) => ({ rows: list, pager: null }), Empty: 'Empty',
     useState4: (v) => { const index = hook++; if (!(index in slots)) slots[index] = v; return [slots[index], (value) => { slots[index] = value; }]; },
     useApp: () => ({ db, d: { students }, set() {}, toast() {} }),
     window: { __jcmSession: { role: 'Teacher' }, JCMWorkbookSync: sync },
@@ -173,6 +175,7 @@ test('fee table displays charge, three term amounts, total paid and workbook bal
   const db = { students: [student], payments: [] };
   const context = {
     React: { Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }) },
+    usePaged: (list) => ({ rows: list, offset: 0, pager: null }),
     admissionNumber: (student) => student.admissionNumber || student.id,
     useState4: (v) => [v, () => {}], useApp: () => ({ db, d: { due: () => 300, paid: { one: 60 }, balance: () => 55, sheetPaid: (_, term) => [25, 30, 5][term - 1] }, set: () => {}, campus: 'all' }),
     window: { __jcmSession: { role: 'Teacher' } }, YEAR: 2026, TERM: 1, CAMPUSES: [],

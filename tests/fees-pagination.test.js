@@ -1,0 +1,113 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const sync = require('../System/jcm-workbook-sync');
+const html = fs.readFileSync(path.join(__dirname, '../System/jcm-school-system.html'), 'utf8');
+
+function harness(page) {
+  const slots = [];
+  let hook = 0, effects = [];
+  const state = (initial) => {
+    const index = hook++;
+    if (!(index in slots)) slots[index] = initial;
+    return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
+  };
+  const effect = (fn, deps) => {
+    const index = hook++;
+    if (!slots[index] || deps.some((v, i) => v !== slots[index][i])) effects.push(fn);
+    slots[index] = deps;
+  };
+  const students = Array.from({ length: 25 }, (_, i) => ({
+    id: `S${i + 1}`, name: `Learner ${i + 1}`, grade: i < 13 ? 'Grade 1' : 'Grade 2',
+    guardian: i % 2 ? 'Parent Jones' : 'Parent Smith', phone: i % 2 ? '077100' : '078200',
+    gender: i % 2 ? 'Male' : 'Female', campus: 'primary', status: 'Active'
+  }));
+  const db = { students, payments: [], activities: students.flatMap((student, i) => [
+    { studentId: student.id, type: 'French', fee: 100, amount: i % 2 ? 100 : 20, date: '2026-03-01' },
+    { studentId: student.id, type: 'Swimming', fee: 50, amount: 10, date: '2026-03-01' }
+  ]) };
+  const createElement = (type, props, ...children) => ({ type, props: props || {}, children });
+  const context = {
+    React: { Fragment: 'fragment', createElement }, h: createElement, useState: state, useState4: state, useEffect: effect,
+    useApp: () => ({ db, d: { students, due: () => 100, balance: (s) => Number(s.id.slice(1)) % 2 ? 50 : 0, sheetPaid: () => null, paid: {} }, set() {}, toast() {}, campus: 'all' }),
+    window: { __jcmSession: { role: 'Admin' }, JCMWorkbookSync: sync },
+    YEAR: 2026, TERM: 1, TODAY: '2026-03-01', CAMPUSES: [],
+    admissionNumber: (student) => student.id, money: (n) => `$${n}`, campusName: () => 'Primary', fmtDate: (date) => date,
+    PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton', CollectForm: 'CollectForm', Field: 'Field', Empty: 'Empty', Modal: 'Modal', Pager: 'Pager'
+  };
+  vm.createContext(context);
+  vm.runInContext(html.slice(html.indexOf('  function usePaged('), html.indexOf('  function Empty(')), context);
+  if (page === 'fees') vm.runInContext(html.slice(html.indexOf('  function InvoiceDialog('), html.indexOf('  var PAGES =')), context);
+  else vm.runInContext(html.slice(html.indexOf('  function Activities()'), html.indexOf('  function Prefs()')), context);
+  const render = () => { hook = 0; effects = []; const tree = page === 'fees' ? context.FeesPanel() : context.Activities(); effects.forEach((fn) => fn()); return tree; };
+  const all = (node) => !node || typeof node !== 'object' ? [] : [node, ...(node.children || []).flat(Infinity).flatMap(all)];
+  const find = (tree, predicate) => all(tree).find(predicate);
+  const pager = (tree) => find(tree, (n) => n.type === 'Pager');
+  const change = (id, value) => find(render(), (n) => n.props.id === id).props.onChange({ target: { value } });
+  return { render, find, all, pager, change, context };
+}
+
+test('fees show 12 learners per page while totals and invoice scope include all matching learners', () => {
+  const app = harness('fees');
+  let tree = app.render();
+  const rows = () => app.all(tree).filter((n) => n.type === 'tr' && String(n.props.className || '').includes('fee-learner-row'));
+  assert.equal(rows().length, 12);
+  assert.equal(app.pager(tree).props.total, 25);
+  assert.equal(app.pager(tree).props.pages, 3);
+  app.pager(tree).props.onPage(1);
+  tree = app.render();
+  assert.equal(rows().length, 12);
+  assert.equal(app.pager(tree).props.page, 1);
+  app.pager(tree).props.onPage(2);
+  tree = app.render();
+  assert.equal(rows().length, 1);
+  assert.equal(app.pager(tree).props.page, 2);
+  app.pager(tree).props.onPage(1);
+  tree = app.render();
+  app.find(tree, (n) => n.children.includes('Invoices for filtered primary learners')).props.onClick();
+  tree = app.render();
+  assert.equal(app.find(tree, (n) => n.type === app.context.InvoiceDialog).props.students.length, 25);
+  app.change('fees-parent', 'SMITH');
+  tree = app.render(); tree = app.render();
+  assert.equal(app.pager(tree).props.page, 0);
+  assert.equal(app.pager(tree).props.total, 13);
+  app.change('fees-phone', '078');
+  app.change('fees-gender', 'female');
+  app.change('fees-balance', 'owing');
+  tree = app.render(); tree = app.render();
+  assert.equal(app.pager(tree).props.total, 13);
+  app.change('fees-balance', 'clear');
+  tree = app.render(); tree = app.render();
+  assert.equal(app.pager(tree).props.total, 0);
+});
+
+test('activity pagination keeps both rows per learner together and filters before paging', () => {
+  const app = harness('activities');
+  let tree = app.render();
+  const rows = () => app.all(tree).filter((n) => n.type === 'tr' && n.props.key).map((n) => n.props.key);
+  assert.equal(app.pager(tree).props.total, 25);
+  assert.equal(rows().length, 24);
+  assert.ok(rows().includes('FrenchS1') && rows().includes('SwimmingS1'));
+  assert.ok(!rows().includes('FrenchS13') && !rows().includes('SwimmingS13'));
+  app.pager(tree).props.onPage(1);
+  tree = app.render();
+  assert.ok(rows().includes('FrenchS13') && rows().includes('SwimmingS13'));
+  app.pager(tree).props.onPage(2);
+  tree = app.render();
+  assert.deepEqual(rows(), ['FrenchS25', 'SwimmingS25']);
+  app.change('activity-type', 'French');
+  app.change('activity-owing', 'owing');
+  tree = app.render(); tree = app.render();
+  assert.equal(app.pager(tree).props.page, 0);
+  assert.equal(app.pager(tree).props.total, 13);
+  assert.equal(rows().length, 12);
+  app.pager(tree).props.onPage(1);
+  tree = app.render();
+  assert.deepEqual(rows(), ['FrenchS25']);
+  app.change('activity-grade', 'Grade 1');
+  tree = app.render(); tree = app.render();
+  assert.equal(app.pager(tree).props.total, 7);
+  assert.equal(app.pager(tree).props.page, 0);
+});
