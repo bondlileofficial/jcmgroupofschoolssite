@@ -18,6 +18,16 @@
     })
     .reduce((sum, activity) => sum + Number(activity.amount || 0), 0));
 
+  function activityBalance(db, studentId, type, year) {
+    const rows = (db.activities || []).filter((entry) => entry.studentId === studentId && entry.type === type);
+    const snapshot = db.workbookSummaries?.[studentId]?.year === year ? db.workbookSummaries[studentId][type] : null;
+    const localTotal = rows.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    const yearTotal = activityTotal(rows, studentId, type, year);
+    if (snapshot?.balance != null) return { known: true, amount: snapshot.balance - (yearTotal - (snapshot.balanceBaseline ?? snapshot.baseline ?? yearTotal)) };
+    if (rows[0]?.fee != null) return { known: true, amount: Number(rows[0].fee) - localTotal };
+    return { known: false, amount: 0 };
+  }
+
   function preview(rows, students) {
     const sheetCounts = new Map();
     const studentMap = new Map();
@@ -87,7 +97,7 @@
     });
     return { ...db, workbookSummaries: summaries };
   }
-  const api = { preview, apply, termTotals, activityTotal, activityTermTotals };
+  const api = { preview, apply, termTotals, activityTotal, activityTermTotals, activityBalance };
   if (typeof module !== 'undefined') module.exports = api;
   else root.JCMWorkbookSync = api;
 })(typeof window !== 'undefined' ? window : globalThis);

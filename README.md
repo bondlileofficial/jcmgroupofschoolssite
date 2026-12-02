@@ -28,6 +28,12 @@ The learner activity balance table can be filtered by learner name, grade, activ
 
 In **HR & Staff Management → Payroll**, administrators can run payroll and download each staff member's payslip as a PDF; directors can download recorded payslips. New payroll runs save each employee's salary and details as a snapshot, so later staff edits do not change past payslips. The document shows the recorded monthly salary only; deductions, allowances and net pay are not captured by the system. Earlier payroll runs did not record individual amounts and therefore cannot produce reliable payslips. PDFs are generated in the browser and are not uploaded or emailed.
 
+## Fee invoices
+
+On **School Fees**, administrators can select **Invoice** for one active primary learner or **Invoices for filtered primary learners** for all active primary learners matching the current campus, name and grade filters. The supplied Primary School template and bank details are used only for primary learners. Each learner receives a separate PDF; the browser may require permission for multiple downloads.
+
+Choose existing balances only, or enter tuition, French and swimming charges applied uniformly to each selected learner for a chosen new term and year. The invoice adds these new charges to current-year dashboard balances; negative balances are credits. Missing French or swimming balances are treated as zero and identified in both the review and the PDF. Sync the workbook first if up-to-date workbook balances are needed. Review totals before downloading: balances are snapshotted at review time. An automatically generated reference identifies each PDF, but is not a sequential accounting invoice number. Generation does not change the fees ledger, record charges, save invoices or send them.
+
 ## Profile pictures
 
 Run [supabase-profile-pictures.sql](supabase-profile-pictures.sql) in the Supabase SQL Editor for the dashboard's project before deploying this feature. Signed-in Supabase users can choose **Upload profile picture** under **Settings**, upload a JPEG, PNG or WebP image up to 8 MB, adjust its zoom and position, and save the square crop. The 256-pixel JPEG is stored in `jcm_user_profiles`; row-level security limits each account to its own picture. Profile pictures require Supabase sign-in and are not saved for local demo accounts. The picture appears in place of the logo on the user's own dashboard; the logo returns when no picture is available.

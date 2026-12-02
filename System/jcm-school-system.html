@@ -13,6 +13,7 @@
 <script src="jcm-student-tools.js"></script>
 <script src="../js/vendor/jspdf.umd.min.js"></script>
 <script src="jcm-payslip.js"></script>
+<script src="jcm-invoice.js"></script>
 <script src="jcm-session-limit.js"></script>
 <script src="jcm-profile-picture.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3005,8 +3006,7 @@ Amount: ${money(p.amount)}`;
               : null
               : localTerms;
             const charge = snapshot?.charge ?? payments[0]?.fee;
-            const balance = snapshot?.balance != null ? snapshot.balance - (yearTotal - (snapshot.balanceBaseline ?? snapshot.baseline ?? yearTotal)) : (payments[0]?.fee ?? 0) - localTotal;
-            const balanceKnown = snapshot?.balance != null || payments[0]?.fee != null;
+            const { amount: balance, known: balanceKnown } = window.JCMWorkbookSync.activityBalance(db, student.id, type, YEAR);
             if (owing && (!balanceKnown || (owing === "owing" ? balance <= 0 : balance > 0))) return null;
             const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
             return h("tr", { key: type + student.id }, h("td", null, student.name, h("small", { className: "sub" }, student.grade)), h("td", null, type),
@@ -3202,6 +3202,82 @@ Amount: ${money(p.amount)}`;
       reportGrid(chart("fundraising", "fundraising", "Fundraising", h("div", { className: "report-stat" }, h("b", null, money(fundTotal)), h("span", null, "total fundraised"))), chart("activities", "activities", "Co-curricular activities", h("div", { className: "report-stat" }, h("b", null, money(activityTotal)), h("span", null, "French and swimming payments"))))))
     );
   }
+  function InvoiceDialog({ students, db, d, term, onClose }) {
+    const [mode, setMode] = useState4("balances");
+    const [year, setYear] = useState4(String(YEAR));
+    const [selectedTerm, setSelectedTerm] = useState4(String(term));
+    const [date, setDate] = useState4(TODAY);
+    const [charges, setCharges] = useState4({ Tuition: "", French: "", Swimming: "" });
+    const [review, setReview] = useState4(null);
+    const [invoiceError, setInvoiceError] = useState4("");
+    const [invoiceLogo, setInvoiceLogo] = useState4(null);
+    const prepare = () => {
+      try {
+        if (window.__jcmSession?.role !== "Admin") throw new Error("Only administrators can generate invoices.");
+        if (!window.crypto?.randomUUID) throw new Error("Secure invoice references are unavailable. Use a secure browser connection.");
+        const selected = students.map((student) => db.students.find((current) => current.id === student.id));
+        if (selected.some((student) => !student || student.status !== "Active" || (student.campus || student.school) !== "primary")) throw new Error("The learner selection has changed. Close this window and select learners again.");
+        const invoices = window.JCMInvoice.prepare(selected, db, d.balance, window.JCMWorkbookSync, {
+          mode, year, term: selectedTerm, date, charges, balanceYear: YEAR
+        }, () => window.crypto.randomUUID());
+        setReview(invoices);
+        setInvoiceError("");
+      } catch (failure) {
+        setInvoiceError(failure.message || "Could not prepare invoices.");
+      }
+    };
+    const download = () => {
+      try {
+        if (window.__jcmSession?.role !== "Admin") throw new Error("Only administrators can generate invoices.");
+        if (!invoiceLogo) throw new Error("The school logo has not loaded. Check your connection and try again.");
+        const pdfs = review.map((invoice) => ({ invoice, pdf: window.JCMInvoice.render(window.jspdf?.jsPDF, invoice, invoiceLogo) }));
+        pdfs.forEach(({ pdf, invoice }) => pdf.save(window.JCMInvoice.filename(invoice)));
+        setInvoiceError("");
+      } catch (failure) {
+        setInvoiceError(`PDF download could not be completed: ${failure.message || failure}. Check your downloads before retrying.`);
+      }
+    };
+    const display = (cents) => (cents < 0 ? "-$" : "$") + (Math.abs(cents) / 100).toFixed(2);
+    return React.createElement(Modal, {
+      title: review ? "Review invoices" : "Prepare invoices", wide: true, onClose,
+      footer: React.createElement(React.Fragment, null,
+        React.createElement("span", { className: "err", role: "alert" }, invoiceError),
+        React.createElement("button", { className: "btn ghost", onClick: review ? () => setReview(null) : onClose }, review ? "Back" : "Cancel"),
+        React.createElement("button", { className: "btn", onClick: review ? download : prepare }, review ? `Download ${review.length} PDF${review.length === 1 ? "" : "s"}` : "Review invoices"))
+    },
+    React.createElement("img", { src: "logo%20(2).png", alt: "", "aria-hidden": "true", style: { display: "none" }, onLoad: (event) => {
+      try {
+        const image = event.currentTarget;
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        setInvoiceLogo(canvas.toDataURL("image/png"));
+      } catch (failure) {
+        console.error("Could not prepare invoice logo", failure);
+        setInvoiceError("The school logo could not be prepared. Reopen this window and try again.");
+      }
+    }, onError: () => setInvoiceError("The school logo could not be loaded. Check your connection and reopen this window.") }),
+    review ? React.createElement(React.Fragment, null,
+      React.createElement("p", { className: "p-s" }, "Review the totals before downloading. These are a snapshot of the balances when reviewed. Each learner receives a separate PDF; your browser may ask permission for multiple downloads. Invoices do not update fee records."),
+      review[0].mode === "new-term" && React.createElement("p", { className: "p-s" }, `New charges per learner: Tuition ${display(review[0].charges[0])}, French ${display(review[0].charges[1])}, Swimming ${display(review[0].charges[2])}.`),
+      React.createElement("div", { className: "tbl-wrap" }, React.createElement("table", { className: "tbl compact" },
+        React.createElement("thead", null, React.createElement("tr", null, ["Learner", "Tuition balance", "French balance", "Swimming balance", "Total", "Missing balances treated as zero"].map((label) => React.createElement("th", { key: label }, label)))),
+        React.createElement("tbody", null, review.map((invoice) => React.createElement("tr", { key: invoice.reference },
+          React.createElement("td", null, invoice.name), invoice.balances.map((balance, index) => React.createElement("td", { key: index }, display(balance.cents))),
+          React.createElement("td", null, display(invoice.total)), React.createElement("td", null, invoice.balances.map((balance, index) => !balance.known ? ["Tuition", "French", "Swimming"][index] : null).filter(Boolean).join(", ") || "None"))))))
+    ) : React.createElement(React.Fragment, null,
+      React.createElement("p", { className: "p-s" }, `${students.length} active primary learner${students.length === 1 ? "" : "s"} selected. Existing balances use the current dashboard year (${YEAR}); negative amounts are credits. Missing activity balances are treated as zero and identified on the invoice.`),
+      React.createElement("div", { className: "form" },
+        React.createElement(Field, { label: "Invoice type" }, React.createElement("select", { id: "invoice-mode", className: "select", value: mode, onChange: (event) => setMode(event.target.value) }, React.createElement("option", { value: "balances" }, "Existing balances only"), React.createElement("option", { value: "new-term" }, "New term charges plus balances"))),
+        React.createElement(Field, { label: "Invoice date" }, React.createElement("input", { id: "invoice-date", className: "input", type: "date", value: date, onChange: (event) => setDate(event.target.value) })),
+        React.createElement(Field, { label: "Term" }, React.createElement("select", { id: "invoice-term", className: "select", value: selectedTerm, onChange: (event) => setSelectedTerm(event.target.value) }, [1, 2, 3].map((number) => React.createElement("option", { key: number, value: String(number) }, `Term ${number}`)))),
+        React.createElement(Field, { label: "Year" }, React.createElement("input", { id: "invoice-year", className: "input", type: "number", min: 1900, max: 9999, step: 1, value: year, onChange: (event) => setYear(event.target.value) })),
+        mode === "new-term" && ["Tuition", "French", "Swimming"].map((name) => React.createElement(Field, { key: name, label: `${name} new-term charge per learner (USD)` }, React.createElement("input", { id: `invoice-charge-${name.toLowerCase()}`, className: "input", type: "number", min: 0, step: "0.01", value: charges[name], onChange: (event) => setCharges({ ...charges, [name]: event.target.value }) })))
+      ),
+      mode === "new-term" && React.createElement("p", { className: "p-s" }, "The same charges apply to every selected learner. Enter 0 for a charge that does not apply; existing balances are added separately.")
+    ));
+  }
   function FeesPanel() {
     const { db, d, set, campus } = useApp();
     const isAdmin = window.__jcmSession?.role === "Admin";
@@ -3212,6 +3288,7 @@ Amount: ${money(p.amount)}`;
     const [editingId, setEditingId] = useState4(null);
     const [studentDraft, setStudentDraft] = useState4(null);
     const [paymentDraft, setPaymentDraft] = useState4({});
+    const [invoiceStudents, setInvoiceStudents] = useState4(null);
     const currentTerm = Number(term);
     const termFee = (s) => Math.round((d.due(s) / Math.max(TERM, 1)) * 100) / 100;
     const paymentsFor = (s, selectedTerm) => db.payments.filter((p) => p.studentId === s.id && (selectedTerm === "all" || Number(p.term) === Number(selectedTerm))).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
@@ -3248,7 +3325,8 @@ Amount: ${money(p.amount)}`;
     };
     const input = (value, onChange, type = "text") => React.createElement("input", { className: "input sm", type, value: value ?? "", onChange });
     return React.createElement(React.Fragment, null,
-      React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · editable learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton)),
+      React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · editable learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton), isAdmin && React.createElement("button", { className: "btn ghost", disabled: !currentRows.some((s) => (s.campus || s.school) === "primary"), onClick: () => setInvoiceStudents(currentRows.filter((s) => (s.campus || s.school) === "primary")) }, "Invoices for filtered primary learners")),
+      invoiceStudents && React.createElement(InvoiceDialog, { students: invoiceStudents, db, d, term, onClose: () => setInvoiceStudents(null) }),
       React.createElement("div", { className: "kpis fees-kpis" }, [["Learners", currentRows.length, "blue"], ["Supposed to pay · current term", currentDue, "purple"], ["Total paid · current term", currentTotalPaid, "green"], ["Last term balance", lastBalance, "orange"], ["Total balance", totalBalance, "red"]].map(([label, value, tone]) => React.createElement("div", { key: label, className: "kpi static t-" + tone }, React.createElement("span", { className: "kpi-t" }, React.createElement("small", null, label), React.createElement("b", null, typeof value === "number" && label !== "Learners" ? money(value) : value))))),
       isAdmin && React.createElement(CollectForm, { onDone: () => {} }),
       React.createElement("section", { className: "card" }, React.createElement("div", { className: "card-h" }, React.createElement("h2", null, "Fee filters"), React.createElement("span", { className: "muted-s" }, `${currentRows.length} active learners`)), React.createElement("div", { className: "form" },
@@ -3267,7 +3345,7 @@ Amount: ${money(p.amount)}`;
             React.createElement("td", null, React.createElement("b", null, s.name), React.createElement("small", { className: "sub" }, admissionNumber(s))),
             React.createElement("td", null, s.grade), React.createElement("td", null, s.gender || "—"), React.createElement("td", { className: "num" }, currentTerm > 1 ? money(last) : "—"), React.createElement("td", { className: "num" }, money(d.due(s))), [1, 2, 3].map((termNumber) => React.createElement("td", { className: "num", key: termNumber }, money(paidForTerm(s, termNumber)))), React.createElement("td", { className: "num" }, money(totalPaid(s))), React.createElement("td", { className: "num" }, money(d.balance(s))),
             React.createElement("td", { className: "fee-payments" }, rows.length ? rows.map((p) => { const pd = paymentDraft[p.id] || p; return React.createElement("div", { className: "fee-payment-row", key: p.id }, React.createElement("span", { className: "mono" }, p.id), isAdmin ? input(pd.date, (e) => changePayment(p, "date", e.target.value), "date") : React.createElement("span", null, fmtDate(p.date)), isAdmin ? input(pd.amount, (e) => changePayment(p, "amount", e.target.value), "number") : React.createElement("b", null, money(p.amount)), React.createElement("small", null, `Term ${p.term} · ${p.method || "—"}`), isAdmin && paymentDraft[p.id] ? React.createElement("button", { className: "btn sm", onClick: () => savePayment(p) }, "Save") : null); }) : React.createElement("span", { className: "muted-s" }, "No payments recorded")),
-            React.createElement("td", null, isAdmin ? React.createElement("button", { className: "btn sm ghost", onClick: () => startEdit(s) }, "Edit details") : "—")),
+            React.createElement("td", null, isAdmin ? React.createElement(React.Fragment, null, React.createElement("button", { className: "btn sm ghost", onClick: () => startEdit(s) }, "Edit details"), (s.campus || s.school) === "primary" && React.createElement("button", { className: "btn sm ghost", "aria-label": `Invoice for ${s.name}`, onClick: () => setInvoiceStudents([s]) }, "Invoice")) : "—")),
             draft && React.createElement("tr", { className: "fee-editor-row" }, React.createElement("td", { colSpan: 12 }, React.createElement("div", { className: "fee-editor" }, React.createElement(Field, { label: "Full name" }, React.createElement("input", { className: "input", value: draft.name, onChange: (e) => setStudentDraft({ ...draft, name: e.target.value }) })), React.createElement(Field, { label: "Class" }, React.createElement("select", { className: "select", value: draft.grade, onChange: (e) => setStudentDraft({ ...draft, grade: e.target.value }) }, grades.map((g) => React.createElement("option", { key: g }, g)))), React.createElement(Field, { label: "Gender" }, React.createElement("select", { className: "select", value: draft.gender, onChange: (e) => setStudentDraft({ ...draft, gender: e.target.value }) }, ["Male", "Female"].map((g) => React.createElement("option", { key: g }, g)))), React.createElement("div", { className: "fee-editor-actions" }, React.createElement("button", { className: "btn", onClick: saveStudent }, "Save details"), React.createElement("button", { className: "btn ghost", onClick: () => { setEditingId(null); setStudentDraft(null); } }, "Cancel"))))));
         }))
       )) : React.createElement(Empty, { title: "No learners match these filters" }))
