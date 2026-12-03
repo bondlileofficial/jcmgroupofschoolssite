@@ -54,15 +54,20 @@ test('fees show 12 learners per page while totals and invoice scope include all 
   let tree = app.render();
   const rows = () => app.all(tree).filter((n) => n.type === 'tr' && String(n.props.className || '').includes('fee-learner-row'));
   assert.equal(rows().length, 12);
+  assert.equal(app.find(tree, (n) => n.type === 'CollectForm'), undefined);
+  assert.equal(rows()[0].children[0].children[0], 1);
+  assert.equal(rows()[11].children[0].children[0], 12);
   assert.equal(app.pager(tree).props.total, 25);
   assert.equal(app.pager(tree).props.pages, 3);
   app.pager(tree).props.onPage(1);
   tree = app.render();
   assert.equal(rows().length, 12);
+  assert.equal(rows()[0].children[0].children[0], 13);
   assert.equal(app.pager(tree).props.page, 1);
   app.pager(tree).props.onPage(2);
   tree = app.render();
   assert.equal(rows().length, 1);
+  assert.equal(rows()[0].children[0].children[0], 25);
   assert.equal(app.pager(tree).props.page, 2);
   app.pager(tree).props.onPage(1);
   tree = app.render();
@@ -73,6 +78,7 @@ test('fees show 12 learners per page while totals and invoice scope include all 
   tree = app.render(); tree = app.render();
   assert.equal(app.pager(tree).props.page, 0);
   assert.equal(app.pager(tree).props.total, 13);
+  assert.equal(rows()[0].children[0].children[0], 1);
   app.change('fees-phone', '078');
   app.change('fees-gender', 'female');
   app.change('fees-balance', 'owing');
@@ -81,6 +87,19 @@ test('fees show 12 learners per page while totals and invoice scope include all 
   app.change('fees-balance', 'clear');
   tree = app.render(); tree = app.render();
   assert.equal(app.pager(tree).props.total, 0);
+});
+
+test('fees preserve recorded payment editing in a compact date column', () => {
+  const app = harness('fees');
+  app.context.useApp().db.payments.push({ id: 'P1', studentId: 'S1', amount: 10, date: '2026-03-01', term: 1, year: 2026 });
+  let tree = app.render();
+  const history = app.find(tree, (node) => node.props.className === 'fee-payments');
+  assert.ok(app.all(history).find((node) => node.type === 'input' && node.props.type === 'date'));
+  assert.ok(app.all(history).find((node) => node.type === 'input' && node.props.type === 'number'));
+  app.find(tree, (node) => node.type === 'button' && node.children.includes('Edit details')).props.onClick();
+  tree = app.render();
+  assert.equal(app.find(tree, (node) => node.props.className === 'fee-editor-row').children[0].props.colSpan, 13);
+  assert.ok(html.includes('.fee-table .fee-payments{width:230px;min-width:230px;max-width:230px}'));
 });
 
 test('activity pagination keeps both rows per learner together and filters before paging', () => {
