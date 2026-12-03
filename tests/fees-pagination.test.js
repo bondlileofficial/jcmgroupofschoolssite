@@ -89,17 +89,32 @@ test('fees show 12 learners per page while totals and invoice scope include all 
   assert.equal(app.pager(tree).props.total, 0);
 });
 
-test('fees preserve recorded payment editing in a compact date column', () => {
+test('fees retain payment editing and invoices without learner detail editing', () => {
   const app = harness('fees');
   app.context.useApp().db.payments.push({ id: 'P1', studentId: 'S1', amount: 10, date: '2026-03-01', term: 1, year: 2026 });
   let tree = app.render();
   const history = app.find(tree, (node) => node.props.className === 'fee-payments');
   assert.ok(app.all(history).find((node) => node.type === 'input' && node.props.type === 'date'));
   assert.ok(app.all(history).find((node) => node.type === 'input' && node.props.type === 'number'));
-  app.find(tree, (node) => node.type === 'button' && node.children.includes('Edit details')).props.onClick();
+  assert.equal(app.find(tree, (node) => node.type === 'button' && node.children.includes('Edit details')), undefined);
+  app.find(tree, (node) => node.props['aria-label'] === 'Invoice for Learner 1').props.onClick();
   tree = app.render();
-  assert.equal(app.find(tree, (node) => node.props.className === 'fee-editor-row').children[0].props.colSpan, 13);
+  assert.equal(app.find(tree, (node) => node.type === app.context.InvoiceDialog).props.students[0].id, 'S1');
+  app.context.useApp().db.students[0].campus = 'secondary';
+  tree = app.render();
+  const firstRow = app.find(tree, (node) => node.type === 'tr' && node.props.key === 'S1');
+  assert.equal(firstRow.children[firstRow.children.length - 1].children[0], '—');
+  app.context.window.__jcmSession.role = 'Teacher';
+  tree = app.render();
+  const secondRow = app.find(tree, (node) => node.type === 'tr' && node.props.key === 'S2');
+  assert.equal(secondRow.children[secondRow.children.length - 1].children[0], '—');
   assert.ok(html.includes('.fee-table .fee-payments{width:230px;min-width:230px;max-width:230px}'));
+});
+
+test('the dashboard has no separate top-bar SMS shortcut', () => {
+  assert.equal(html.includes('jcm-send-sms'), false);
+  assert.equal(html.includes('showSmsPanel'), false);
+  assert.ok(html.includes('communication: Communication'));
 });
 
 test('activities default to French, number filtered learners and retain both-category paging', () => {

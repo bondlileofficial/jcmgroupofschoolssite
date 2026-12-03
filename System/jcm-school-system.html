@@ -249,8 +249,8 @@ h1, h2, h3, h4, p, ul, dl, dd { margin: 0; }
 .top .select { width: auto; max-width: 100%; }
 .admin { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; font-size: 13px; }
 .admin span { padding-right: 6px; }
-#jcm-access, #jcm-logout, #jcm-send-sms { width: auto; min-width: 108px; height: 38px; padding: 0 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
-#jcm-access:hover, #jcm-logout:hover, #jcm-send-sms:hover { background: var(--surface-2); color: var(--ink); }
+#jcm-access, #jcm-logout { width: auto; min-width: 108px; height: 38px; padding: 0 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
+#jcm-access:hover, #jcm-logout:hover { background: var(--surface-2); color: var(--ink); }
 
 /* page head */
 .page-h { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -516,7 +516,7 @@ small.sub { display: block; color: var(--ink-3); font-size: 12px; }
   .kpi-t b { font-size: 22px; }
   .top .select { flex: 1; }
   .top { gap: 8px; }
-  #jcm-access, #jcm-logout, #jcm-send-sms { flex: 1 1 120px; min-width: 0; justify-content: center; }
+  #jcm-access, #jcm-logout { flex: 1 1 120px; min-width: 0; justify-content: center; }
   .report-controls .form { gap: 12px; }
   .report-controls .form-f { width: 100%; }
   .report-controls .form-f .btn { flex: 1 1 140px; justify-content: center; }
@@ -3303,8 +3303,6 @@ Amount: ${money(p.amount)}`;
     const [phoneFilter, setPhoneFilter] = useState4("");
     const [genderFilter, setGenderFilter] = useState4("");
     const [balanceFilter, setBalanceFilter] = useState4("");
-    const [editingId, setEditingId] = useState4(null);
-    const [studentDraft, setStudentDraft] = useState4(null);
     const [paymentDraft, setPaymentDraft] = useState4({});
     const [invoiceStudents, setInvoiceStudents] = useState4(null);
     const currentTerm = Number(term);
@@ -3332,13 +3330,6 @@ Amount: ${money(p.amount)}`;
     const lastBalance = currentRows.reduce((total, s) => total + (currentTerm > 1 ? Math.max(0, termFee(s) - lastPaid(s)) : 0), 0);
     const totalBalance = currentRows.reduce((total, s) => total + Math.max(0, d.balance(s)), 0);
     const grades = [...new Set(db.students.map((s) => s.grade).filter(Boolean))].sort();
-    const startEdit = (s) => { setEditingId(s.id); setStudentDraft({ name: s.name || "", grade: s.grade || "", gender: s.gender || "" }); };
-    const saveStudent = () => {
-      if (!studentDraft || !editingId) return;
-      const words = studentDraft.name.trim().split(/\\s+/).filter(Boolean);
-      set((prev) => ({ ...prev, students: prev.students.map((s) => s.id === editingId ? { ...s, name: studentDraft.name.trim(), forenames: words.slice(0, -1).join(" ") || words[0] || "", surname: words.length > 1 ? words[words.length - 1] : words[0] || "", grade: studentDraft.grade, gender: studentDraft.gender } : s) }));
-      setEditingId(null); setStudentDraft(null);
-    };
     const changePayment = (p, key, value) => setPaymentDraft((prev) => ({ ...prev, [p.id]: { ...(prev[p.id] || p), [key]: key === "amount" ? Number(value) : value } }));
     const savePayment = (p) => {
       const draft = paymentDraft[p.id];
@@ -3348,7 +3339,7 @@ Amount: ${money(p.amount)}`;
     };
     const input = (value, onChange, type = "text") => React.createElement("input", { className: "input sm", type, value: value ?? "", onChange });
     return React.createElement(React.Fragment, null,
-      React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · editable learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton), isAdmin && React.createElement("button", { className: "btn ghost", disabled: !currentRows.some((s) => (s.campus || s.school) === "primary"), onClick: () => setInvoiceStudents(currentRows.filter((s) => (s.campus || s.school) === "primary")) }, "Invoices for filtered primary learners")),
+      React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton), isAdmin && React.createElement("button", { className: "btn ghost", disabled: !currentRows.some((s) => (s.campus || s.school) === "primary"), onClick: () => setInvoiceStudents(currentRows.filter((s) => (s.campus || s.school) === "primary")) }, "Invoices for filtered primary learners")),
       invoiceStudents && React.createElement(InvoiceDialog, { students: invoiceStudents, db, d, term, onClose: () => setInvoiceStudents(null) }),
       React.createElement("div", { className: "kpis fees-kpis" }, [["Learners", currentRows.length, "blue"], ["Supposed to pay · current term", currentDue, "purple"], ["Total paid · current term", currentTotalPaid, "green"], ["Last term balance", lastBalance, "orange"], ["Total balance", totalBalance, "red"]].map(([label, value, tone]) => React.createElement("div", { key: label, className: "kpi static t-" + tone }, React.createElement("span", { className: "kpi-t" }, React.createElement("small", null, label), React.createElement("b", null, typeof value === "number" && label !== "Learners" ? money(value) : value))))),
       React.createElement("section", { className: "card" }, React.createElement("div", { className: "card-h" }, React.createElement("h2", null, "Fee filters"), React.createElement("span", { className: "muted-s" }, `${currentRows.length} active learners`)), React.createElement("div", { className: "form" },
@@ -3361,19 +3352,17 @@ Amount: ${money(p.amount)}`;
         React.createElement(Field, { label: "Gender" }, React.createElement("select", { id: "fees-gender", className: "select", value: genderFilter, onChange: (e) => setGenderFilter(e.target.value) }, React.createElement("option", { value: "" }, "All genders"), React.createElement("option", { value: "female" }, "Female"), React.createElement("option", { value: "male" }, "Male"))),
         React.createElement(Field, { label: "Balance" }, React.createElement("select", { id: "fees-balance", className: "select", value: balanceFilter, onChange: (e) => setBalanceFilter(e.target.value) }, React.createElement("option", { value: "" }, "All balances"), React.createElement("option", { value: "owing" }, "Owing"), React.createElement("option", { value: "clear" }, "Not owing")))
       )),
-      React.createElement("section", { className: "card flush fee-panel" }, React.createElement("div", { className: "card-h pad" }, React.createElement("div", null, React.createElement("h2", null, "Learner fee details"), React.createElement("p", { className: "muted-s" }, "Edit learner information and every recorded payment. Changes sync to Supabase."))), currentRows.length ? React.createElement("div", { className: "tbl-wrap" }, React.createElement("table", { className: "tbl compact fee-table" },
+      React.createElement("section", { className: "card flush fee-panel" }, React.createElement("div", { className: "card-h pad" }, React.createElement("div", null, React.createElement("h2", null, "Learner fee details"), React.createElement("p", { className: "muted-s" }, "Recorded payments can be edited. Changes sync to Supabase."))), currentRows.length ? React.createElement("div", { className: "tbl-wrap" }, React.createElement("table", { className: "tbl compact fee-table" },
         React.createElement("thead", null, React.createElement("tr", null, ["No.", "Learner", "Class", "Gender", "Last term balance", "Supposed to pay", "Term 1 paid", "Term 2 paid", "Term 3 paid", "Total paid", "Total balance", "Payment dates and amounts", "Actions"].map((label) => React.createElement("th", { key: label }, label)))),
         React.createElement("tbody", null, pageRows.map((s, index) => {
           const rows = paymentsFor(s, currentTerm);
           const last = currentTerm > 1 ? Math.max(0, termFee(s) - lastPaid(s)) : 0;
-          const draft = editingId === s.id ? studentDraft : null;
-          return React.createElement(React.Fragment, { key: s.id }, React.createElement("tr", { className: "fee-learner-row " + ((index + offset) % 2 ? "fee-band-navy" : "fee-band-grey") },
+          return React.createElement("tr", { key: s.id, className: "fee-learner-row " + ((index + offset) % 2 ? "fee-band-navy" : "fee-band-grey") },
             React.createElement("td", null, offset + index + 1),
             React.createElement("td", null, React.createElement("b", null, s.name), React.createElement("small", { className: "sub" }, admissionNumber(s))),
             React.createElement("td", null, s.grade), React.createElement("td", null, s.gender || "—"), React.createElement("td", { className: "num" }, currentTerm > 1 ? money(last) : "—"), React.createElement("td", { className: "num" }, money(d.due(s))), [1, 2, 3].map((termNumber) => React.createElement("td", { className: "num", key: termNumber }, money(paidForTerm(s, termNumber)))), React.createElement("td", { className: "num" }, money(totalPaid(s))), React.createElement("td", { className: "num" }, money(d.balance(s))),
             React.createElement("td", { className: "fee-payments" }, rows.length ? rows.map((p) => { const pd = paymentDraft[p.id] || p; return React.createElement("div", { className: "fee-payment-row", key: p.id }, React.createElement("span", { className: "mono" }, p.id), isAdmin ? input(pd.date, (e) => changePayment(p, "date", e.target.value), "date") : React.createElement("span", null, fmtDate(p.date)), isAdmin ? input(pd.amount, (e) => changePayment(p, "amount", e.target.value), "number") : React.createElement("b", null, money(p.amount)), React.createElement("small", null, `Term ${p.term} · ${p.method || "—"}`), isAdmin && paymentDraft[p.id] ? React.createElement("button", { className: "btn sm", onClick: () => savePayment(p) }, "Save") : null); }) : React.createElement("span", { className: "muted-s" }, "No payments recorded")),
-            React.createElement("td", null, isAdmin ? React.createElement(React.Fragment, null, React.createElement("button", { className: "btn sm ghost", onClick: () => startEdit(s) }, "Edit details"), (s.campus || s.school) === "primary" && React.createElement("button", { className: "btn sm ghost", "aria-label": `Invoice for ${s.name}`, onClick: () => setInvoiceStudents([s]) }, "Invoice")) : "—")),
-            draft && React.createElement("tr", { className: "fee-editor-row" }, React.createElement("td", { colSpan: 13 }, React.createElement("div", { className: "fee-editor" }, React.createElement(Field, { label: "Full name" }, React.createElement("input", { className: "input", value: draft.name, onChange: (e) => setStudentDraft({ ...draft, name: e.target.value }) })), React.createElement(Field, { label: "Class" }, React.createElement("select", { className: "select", value: draft.grade, onChange: (e) => setStudentDraft({ ...draft, grade: e.target.value }) }, grades.map((g) => React.createElement("option", { key: g }, g)))), React.createElement(Field, { label: "Gender" }, React.createElement("select", { className: "select", value: draft.gender, onChange: (e) => setStudentDraft({ ...draft, gender: e.target.value }) }, ["Male", "Female"].map((g) => React.createElement("option", { key: g }, g)))), React.createElement("div", { className: "fee-editor-actions" }, React.createElement("button", { className: "btn", onClick: saveStudent }, "Save details"), React.createElement("button", { className: "btn ghost", onClick: () => { setEditingId(null); setStudentDraft(null); } }, "Cancel"))))));
+            React.createElement("td", null, isAdmin && (s.campus || s.school) === "primary" ? React.createElement("button", { className: "btn sm ghost", "aria-label": `Invoice for ${s.name}`, onClick: () => setInvoiceStudents([s]) }, "Invoice") : "—"));
         }))
       )) : React.createElement(Empty, { title: "No learners match these filters" }), pager)
     );
@@ -3719,7 +3708,6 @@ Amount: ${money(p.amount)}`;
     window.jcmProfilePicture?.decorate();
     if (!document.getElementById("jcm-logout")) { const b = document.createElement("button"); b.id = "jcm-logout"; b.className = "ib"; b.textContent = "Sign out"; b.title = "Sign out"; b.onclick = window.jcmLogout; document.querySelector(".top")?.appendChild(b); }
     if (a.role === "Admin" && !document.getElementById("jcm-access")) { const b = document.createElement("button"); b.id = "jcm-access"; b.className = "ib"; b.textContent = "Access requests"; b.onclick = showAccessPanel; document.querySelector(".top")?.appendChild(b); }
-    if ((a.role === "Admin" || a.email?.trim().toLowerCase() === "jcmprimaryschoolofficial@gmail.com") && !document.getElementById("jcm-send-sms")) { const b = document.createElement("button"); b.id = "jcm-send-sms"; b.className = "ib"; b.textContent = "Send SMS"; b.onclick = showSmsPanel; document.querySelector(".top")?.appendChild(b); }
     if (a.role === "Director" && !window.__jcmReadonlyObserver) { window.__jcmReadonlyObserver = new MutationObserver(() => decorate()); window.__jcmReadonlyObserver.observe(document.querySelector("main") || document.body, { childList: true, subtree: true }); }
   };
   const apply = (account, username) => { window.__jcmSession = { ...account, username }; window.dispatchEvent(new Event("jcm-session-change")); sessionStorage.setItem("jcm-session", JSON.stringify(window.__jcmSession)); modal.hidden = true; const select = document.getElementById("campus-filter"); if (select) { select.value = account.campus; select.dispatchEvent(new Event("change", { bubbles: true })); } setTimeout(decorate, 50); setTimeout(decorate, 400); window.jcmProfilePicture?.load(); };
@@ -3920,44 +3908,6 @@ Amount: ${money(p.amount)}`;
       error.textContent = "If that email belongs to an account, a password-reset link is on its way.";
     };
   };
-  function showSmsPanel() {
-    const account = window.__jcmSession;
-    if (!account || (account.role !== "Admin" && account.email?.trim().toLowerCase() !== "jcmprimaryschoolofficial@gmail.com")) return;
-    const p = authBox("Send an SMS", `<p>Send a message through SMSX using the JCM Schools sender ID.</p><form id="sms-form"><label>Recipient phone<input id="sms-recipient" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="263771234567" required></label><label>Message<textarea id="sms-message" maxlength="1000" required></textarea></label><div class="jcm-auth-actions"><button type="button" id="sms-cancel">Cancel</button><button type="submit" id="sms-submit">Send SMS</button></div><p id="sms-error" class="jcm-login-error" role="alert"></p></form>`);
-    const form = p.querySelector("#sms-form");
-    const submit = p.querySelector("#sms-submit");
-    const smsError = p.querySelector("#sms-error");
-    p.querySelector("#sms-cancel").onclick = closeAuth;
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      smsError.textContent = "";
-      submit.disabled = true;
-      try {
-        const status = await window.jcmSupabaseReady;
-        if (!status?.enabled) throw new Error(status?.reason || "SMS sending requires Supabase sign-in.");
-        const { data, error: sessionError } = await status.client.auth.getSession();
-        if (sessionError) throw sessionError;
-        const accessToken = data?.session?.access_token;
-        if (!accessToken) throw new Error("Your session has expired. Sign in again before sending an SMS.");
-        const response = await fetch("/.netlify/functions/send-sms", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-          body: JSON.stringify({
-            recipient: p.querySelector("#sms-recipient").value.trim(),
-            message: p.querySelector("#sms-message").value.trim()
-          })
-        });
-        const result = await response.json();
-        if (!response.ok || result.ok !== true) throw new Error(result.error || `SMS sending failed (${response.status}).`);
-        closeAuth();
-        window.jcmShowSyncNotice?.("SMS sent successfully.", "success");
-      } catch (sendError) {
-        smsError.textContent = sendError.message || "SMS could not be sent.";
-      } finally {
-        submit.disabled = false;
-      }
-    };
-  }
   function showAccessPanel() { const requests = readJson(REQUEST_KEY, []); const p = authBox("Account approvals", `<p>Approve only people whose identity and campus/class have been verified.</p><div id="jcm-requests">${requests.filter((r) => r.status === "Pending").map((r) => `<div class="jcm-request"><span><b>${r.username || "Username not supplied"}</b> · ${r.name}<br><small>${r.email} · ${r.role} · ${r.campus} · ${r.className}</small></span><span><button class="jcm-approve" data-approve="${r.id}">Approve</button> <button class="jcm-deny" data-deny="${r.id}">Decline</button></span></div>`).join("") || "<p>No pending requests.</p>"}</div><div class="jcm-auth-actions"><button type="button" id="jcm-close-access">Close</button></div>`); p.querySelector("#jcm-close-access").onclick = closeAuth; p.querySelectorAll("[data-approve]").forEach((b) => b.onclick = () => decideRequest(b.dataset.approve, true)); p.querySelectorAll("[data-deny]").forEach((b) => b.onclick = () => decideRequest(b.dataset.deny, false)); }
   function decideRequest(id, approve) { const requests = readJson(REQUEST_KEY, []), r = requests.find((x) => x.id === id); if (!r) return; r.status = approve ? "Approved" : "Declined"; if (approve) { const username = normalizeUsername(r.username || r.email); accounts[username] = { username: r.username || username, role: r.role, campus: r.campus, className: r.className, name: r.name, email: r.email, approved: true }; } localStorage.setItem(REQUEST_KEY, JSON.stringify(requests)); localStorage.setItem(ACCOUNT_KEY, JSON.stringify(accounts)); showAccessPanel(); }
   window.jcmLogout = ({ remote = true, message = "" } = {}) => {
@@ -3979,7 +3929,6 @@ Amount: ${money(p.amount)}`;
     error.textContent = message;
     document.getElementById("jcm-logout")?.remove();
     document.getElementById("jcm-access")?.remove();
-    document.getElementById("jcm-send-sms")?.remove();
     const finish = async () => {
       if (remote && window.jcmSupabase?.enabled) {
         try {
