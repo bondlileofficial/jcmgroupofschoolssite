@@ -70,8 +70,11 @@ test('fills supplied Word template and produces separate selectable-text PDF inv
     assert.ok(output.includes(text), `Word: ${text}`);
     assert.ok(docs[0].pdf.includes(text), `PDF: ${text}`);
   }
-  assert.ok(output.includes('3251123080000 (NOSTRO ACCOUNT NUMBER)'));
-  assert.ok(docs[0].pdf.includes('3251123080000 \\(NOSTRO ACCOUNT NUMBER\\)'));
+  const word = new xmlTools.DOMParser().parseFromString(output, 'application/xml');
+  const wordText = Array.from(word.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'p'), (p) => p.textContent);
+  assert.ok(wordText.some((text) => /^NOSTRO ACCOUNT NUMBER:\s+3251123080000$/.test(text)));
+  assert.ok(docs[0].pdf.includes('NOSTRO ACCOUNT NUMBER:  3251123080000'));
+  assert.ok(!docs[0].pdf.includes('(NOSTRO ACCOUNT NUMBER)'));
   assert.ok(!output.includes('+263772462738'));
   assert.ok(!docs[0].pdf.includes('+263772462738'));
   assert.ok(!output.includes('Registration Fee'));
