@@ -2959,12 +2959,11 @@ Amount: ${money(p.amount)}`;
     return h(React.Fragment, null, h(PageHead, { title: "Co-curricular Activities", sub: "French and swimming payments, balances and payment dates" }), admin && h("section", { className: "card" }, h("div", { className: "card-h" }, h("h2", null, "Record activity payment")), h("div", { className: "form" }, h(Field, { label: "Category" }, h("select", { className: "select", value: f.type, onChange: (e) => setF({ ...f, type: e.target.value }) }, h("option", null, "French"), h("option", null, "Swimming"))), h(Field, { label: "Learner" }, h("select", { className: "select", value: f.studentId, onChange: (e) => setF({ ...f, studentId: e.target.value }) }, d.students.map((s) => h("option", { key: s.id, value: s.id }, s.name, " · ", s.grade)))), h(Field, { label: "Activity fee" }, h("input", { className: "input", type: "number", value: f.fee, onChange: (e) => setF({ ...f, fee: e.target.value }) })), h(Field, { label: "Amount paid" }, h("input", { className: "input", type: "number", value: f.amount, onChange: (e) => setF({ ...f, amount: e.target.value }) })), h(Field, { label: "Date" }, h("input", { className: "input", type: "date", value: f.date, onChange: (e) => setF({ ...f, date: e.target.value }) })), h("button", { className: "btn", onClick: add }, "Record payment"))), h("section", { className: "card flush" }, h("div", { className: "card-h pad" }, h("h2", null, "Learner activity balances")), h("div", { className: "tbl-wrap" }, h("table", { className: "tbl" }, h("thead", null, h("tr", null, h("th", null, "Learner"), h("th", null, "Category"), h("th", null, "Paid"), h("th", null, "Balance"), h("th", null, "Last paid"))), h("tbody", null, ["French", "Swimming"].flatMap((type) => d.students.map((s) => { const payments = rows.filter((x) => x.studentId === s.id && x.type === type); const fee = payments[0]?.fee || 0; const total = paid(s.id, type); const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0]; return h("tr", { key: type + s.id }, h("td", null, s.name, h("small", { className: "sub" }, s.grade)), h("td", null, type), h("td", null, money(total)), h("td", null, money(Math.max(0, fee - total))), h("td", null, last ? fmtDate(last.date) : "—")); })))))));
   }
   function Activities() {
-    const { db, d, set, toast, campus } = useApp();
+    const { db, d, campus } = useApp();
     const admin = window.__jcmSession?.role === "Admin";
-    const [f, setF] = useState4({ type: "French", studentId: d.students[0]?.id || "", fee: "", amount: "", date: TODAY });
     const [query, setQuery] = useState4("");
     const [grade, setGrade] = useState4("");
-    const [activity, setActivity] = useState4("");
+    const [activity, setActivity] = useState4("French");
     const [owing, setOwing] = useState4("");
     const rows = db.activities || [];
     const grades = [...new Set(d.students.map((student) => student.grade).filter(Boolean))];
@@ -2979,24 +2978,9 @@ Amount: ${money(p.amount)}`;
       (!query.trim() || (student.name || "").toLowerCase().includes(query.trim().toLowerCase())) &&
       types.some((type) => matchesBalance(student, type))
     );
-    const { rows: pageStudents, pager } = usePaged(filteredStudents, 12, JSON.stringify([query, grade, activity, owing, campus]));
-    const add = () => {
-      if (!admin || !f.studentId || !(Number(f.amount) > 0) || !(Number(f.fee) > 0)) return;
-      set((previous) => ({ ...previous, activities: [...(previous.activities || []), { ...f, id: nextId(previous.activities || [], "ACT", 4), fee: Number(f.fee), amount: Number(f.amount) }] }));
-      toast(`${f.type} payment recorded`);
-      setF({ ...f, amount: "" });
-    };
+    const { rows: pageStudents, offset, pager } = usePaged(filteredStudents, 12, JSON.stringify([query, grade, activity, owing, campus]));
     return h(React.Fragment, null,
-      h(PageHead, { title: "Co-curricular Activities", sub: "French and swimming payments, balances and payment dates" }, admin && h(WorkbookSyncButton)),
-      admin && h("section", { className: "card" },
-        h("div", { className: "card-h" }, h("h2", null, "Record activity payment")),
-        h("div", { className: "form" },
-          h(Field, { label: "Category" }, h("select", { className: "select", value: f.type, onChange: (event) => setF({ ...f, type: event.target.value }) }, h("option", null, "French"), h("option", null, "Swimming"))),
-          h(Field, { label: "Learner" }, h("select", { className: "select", value: f.studentId, onChange: (event) => setF({ ...f, studentId: event.target.value }) }, d.students.map((student) => h("option", { key: student.id, value: student.id }, student.name, " · ", student.grade)))),
-          h(Field, { label: "Activity fee" }, h("input", { className: "input", type: "number", value: f.fee, onChange: (event) => setF({ ...f, fee: event.target.value }) })),
-          h(Field, { label: "Amount paid" }, h("input", { className: "input", type: "number", value: f.amount, onChange: (event) => setF({ ...f, amount: event.target.value }) })),
-          h(Field, { label: "Date" }, h("input", { className: "input", type: "date", value: f.date, onChange: (event) => setF({ ...f, date: event.target.value }) })),
-          h("button", { className: "btn", onClick: add }, "Record payment"))),
+      h(PageHead, { title: "Co-curricular Activities", sub: "French and swimming payments and balances" }, admin && h(WorkbookSyncButton)),
       h("section", { className: "card flush" }, h("div", { className: "card-h pad" }, h("div", null, h("h2", null, "Learner activity balances"), h("p", { className: "muted-s" }, "Term payments use the current year. Older synced term figures may require another workbook sync before later local payments can be allocated to terms."))),
         h("div", { className: "toolbar" },
           h("div", { className: "search" }, h("input", { id: "activity-search", placeholder: "Search learner name", "aria-label": "Search learner name", value: query, onChange: (event) => setQuery(event.target.value) })),
@@ -3004,8 +2988,9 @@ Amount: ${money(p.amount)}`;
           h("select", { id: "activity-type", className: "select", "aria-label": "Filter by activity", value: activity, onChange: (event) => setActivity(event.target.value) }, h("option", { value: "" }, "All activities"), h("option", { value: "French" }, "French"), h("option", { value: "Swimming" }, "Swimming")),
           h("select", { id: "activity-owing", className: "select", "aria-label": "Filter by balance", value: owing, onChange: (event) => setOwing(event.target.value) }, h("option", { value: "" }, "All balances"), h("option", { value: "owing" }, "Owing"), h("option", { value: "clear" }, "Not owing"))),
         h("div", { className: "tbl-wrap" }, h("table", { className: "tbl" },
-          h("thead", null, h("tr", null, ["Learner", "Category", "Supposed to pay", "Term 1 paid", "Term 2 paid", "Term 3 paid", "Total paid", "Total balance", "Last paid"].map((label) => h("th", { key: label }, label)))),
-          h("tbody", null, types.flatMap((type) => pageStudents.filter((student) => matchesBalance(student, type)).map((student) => {
+          h("thead", null, h("tr", null, ["No.", "Learner", "Category", "Supposed to pay", "Term 1 paid", "Term 2 paid", "Term 3 paid", "Total paid", "Total balance"].map((label) => h("th", { key: label }, label)))),
+          h("tbody", null, types.flatMap((type) => pageStudents.map((student, index) => {
+            if (!matchesBalance(student, type)) return null;
             const payments = rows.filter((entry) => entry.studentId === student.id && entry.type === type);
             const snapshot = db.workbookSummaries?.[student.id]?.year === YEAR ? db.workbookSummaries[student.id][type] : null;
             const localTotal = payments.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
@@ -3018,11 +3003,10 @@ Amount: ${money(p.amount)}`;
               : localTerms;
             const charge = snapshot?.charge ?? payments[0]?.fee;
             const { amount: balance } = window.JCMWorkbookSync.activityBalance(db, student.id, type, YEAR);
-            const last = payments.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
-            return h("tr", { key: type + student.id }, h("td", null, student.name, h("small", { className: "sub" }, student.grade)), h("td", null, type),
+            return h("tr", { key: type + student.id }, h("td", null, offset + index + 1), h("td", null, student.name, h("small", { className: "sub" }, student.grade)), h("td", null, type),
               h("td", null, charge == null ? "—" : money(charge)),
               [0, 1, 2].map((index) => h("td", { key: index }, terms ? money(terms[index]) : "Sync needed")),
-              h("td", null, money(total)), h("td", null, money(snapshot?.balance != null ? balance : Math.max(0, balance))), h("td", null, last ? fmtDate(last.date) : "—"));
+              h("td", null, money(total)), h("td", null, money(snapshot?.balance != null ? balance : Math.max(0, balance))));
           }))))), filteredStudents.length === 0 && h(Empty, { title: "No learners match these filters", text: "Try a different search or clear the filters." }), pager));
   }
   function Prefs() {

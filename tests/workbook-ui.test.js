@@ -98,7 +98,7 @@ test('activities show workbook owing and later payment changes independently', (
   const context = {
     h: (type, props, ...children) => ({ type, props: props || {}, children }),
     React: { Fragment: 'fragment' }, useState4: (v) => [v, () => {}],
-    usePaged: (list) => ({ rows: list, pager: null }), Empty: 'Empty',
+    usePaged: (list) => ({ rows: list, offset: 0, pager: null }), Empty: 'Empty',
     useApp: () => ({ db, d: { students: [student] }, set: () => {}, toast: () => {} }),
     window: { __jcmSession: { role: 'Teacher' }, JCMWorkbookSync: sync },
     YEAR: 2026, TODAY: '2026-03-01', PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton',
@@ -117,10 +117,10 @@ test('activities show workbook owing and later payment changes independently', (
   };
   const row = find(context.Activities());
   const cells = row.children.flat();
-  assert.deepEqual(cells.slice(2, 8).map((cell) => cell.children[0]), ['$100', '$15', '$0', '$0', '$15', '$50']);
+  assert.deepEqual(cells.slice(3, 9).map((cell) => cell.children[0]), ['$100', '$15', '$0', '$0', '$15', '$50']);
   delete db.workbookSummaries.one.French.termBaseline;
   const legacyCells = find(context.Activities()).children.flat();
-  assert.deepEqual(legacyCells.slice(3, 6).map((cell) => cell.children[0]), ['Sync needed', 'Sync needed', 'Sync needed']);
+  assert.deepEqual(legacyCells.slice(4, 7).map((cell) => cell.children[0]), ['Sync needed', 'Sync needed', 'Sync needed']);
 });
 
 test('activity filters combine learner, grade, activity and actual balance', () => {
@@ -139,7 +139,7 @@ test('activity filters combine learner, grade, activity and actual balance', () 
   const context = {
     h: (type, props, ...children) => ({ type, props: props || {}, children }),
     React: { Fragment: 'fragment' },
-    usePaged: (list) => ({ rows: list, pager: null }), Empty: 'Empty',
+    usePaged: (list) => ({ rows: list, offset: 0, pager: null }), Empty: 'Empty',
     useState4: (v) => { const index = hook++; if (!(index in slots)) slots[index] = v; return [slots[index], (value) => { slots[index] = value; }]; },
     useApp: () => ({ db, d: { students }, set() {}, toast() {} }),
     window: { __jcmSession: { role: 'Teacher' }, JCMWorkbookSync: sync },
@@ -152,7 +152,7 @@ test('activity filters combine learner, grade, activity and actual balance', () 
   const walk = (node) => !node || typeof node !== 'object' ? [] : [node, ...(node.children || []).flat(Infinity).flatMap(walk)];
   const rows = (tree) => walk(tree).filter((node) => node.type === 'tr' && node.props.key).map((node) => node.props.key);
   const set = (id, value) => { const tree = render(); walk(tree).find((node) => node.props.id === id).props.onChange({ target: { value } }); };
-  assert.equal(rows(render()).length, 6);
+  assert.equal(rows(render()).length, 3);
   set('activity-search', ' ADAMS ');
   set('activity-grade', 'Grade 1');
   set('activity-type', 'French');
@@ -195,5 +195,5 @@ test('fee table displays charge, three term amounts, total paid and workbook bal
   };
   const row = find(context.FeesPanel());
   const cells = row.children.flat();
-  assert.deepEqual(cells.slice(4, 10).map((cell) => cell.children[0]), ['$300', '$25', '$30', '$5', '$60', '$55']);
+  assert.deepEqual(cells.slice(5, 11).map((cell) => cell.children[0]), ['$300', '$25', '$30', '$5', '$60', '$55']);
 });

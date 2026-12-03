@@ -102,13 +102,26 @@ test('fees preserve recorded payment editing in a compact date column', () => {
   assert.ok(html.includes('.fee-table .fee-payments{width:230px;min-width:230px;max-width:230px}'));
 });
 
-test('activity pagination keeps both rows per learner together and filters before paging', () => {
+test('activities default to French, number filtered learners and retain both-category paging', () => {
   const app = harness('activities');
   let tree = app.render();
-  const rows = () => app.all(tree).filter((n) => n.type === 'tr' && n.props.key).map((n) => n.props.key);
+  const rowNodes = () => app.all(tree).filter((n) => n.type === 'tr' && n.props.key);
+  const rows = () => rowNodes().map((n) => n.props.key);
   assert.equal(app.pager(tree).props.total, 25);
+  assert.equal(app.find(tree, (n) => n.props.id === 'activity-type').props.value, 'French');
+  assert.equal(rows().length, 12);
+  assert.equal(rowNodes()[0].children[0].children[0], 1);
+  assert.equal(app.find(tree, (n) => n.children.includes('Record activity payment')), undefined);
+  assert.equal(app.find(tree, (n) => n.type === 'th' && n.children.includes('Last paid')), undefined);
+  assert.ok(app.find(tree, (n) => n.type === 'WorkbookSyncButton'));
+  app.pager(tree).props.onPage(1);
+  tree = app.render();
+  assert.equal(rowNodes()[0].children[0].children[0], 13);
+  app.change('activity-type', '');
+  tree = app.render(); tree = app.render();
   assert.equal(rows().length, 24);
   assert.ok(rows().includes('FrenchS1') && rows().includes('SwimmingS1'));
+  assert.equal(rowNodes().find((row) => row.props.key === 'SwimmingS1').children[0].children[0], 1);
   assert.ok(!rows().includes('FrenchS13') && !rows().includes('SwimmingS13'));
   app.pager(tree).props.onPage(1);
   tree = app.render();
@@ -122,6 +135,7 @@ test('activity pagination keeps both rows per learner together and filters befor
   assert.equal(app.pager(tree).props.page, 0);
   assert.equal(app.pager(tree).props.total, 13);
   assert.equal(rows().length, 12);
+  assert.equal(rowNodes()[0].children[0].children[0], 1);
   app.pager(tree).props.onPage(1);
   tree = app.render();
   assert.deepEqual(rows(), ['FrenchS25']);
