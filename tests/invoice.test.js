@@ -66,6 +66,14 @@ test('fills supplied Word template and produces separate selectable-text PDF inv
     assert.ok(docs[0].pdf.includes(text), `PDF: ${text}`);
   }
   assert.match(docs[0].pdf, /^%PDF-/);
+  for (const text of ['+263775884500', '+263779432385']) {
+    assert.ok(output.includes(text), `Word: ${text}`);
+    assert.ok(docs[0].pdf.includes(text), `PDF: ${text}`);
+  }
+  assert.ok(output.includes('3251123080000 (NOSTRO ACCOUNT NUMBER)'));
+  assert.ok(docs[0].pdf.includes('3251123080000 \\(NOSTRO ACCOUNT NUMBER\\)'));
+  assert.ok(!output.includes('+263772462738'));
+  assert.ok(!docs[0].pdf.includes('+263772462738'));
   assert.ok(!output.includes('Registration Fee'));
   assert.ok(!docs[0].pdf.includes('REGISTRATION'));
   assert.ok((await JSZip.loadAsync(docs[0].data)).file('word/media/image1.jpg'));
