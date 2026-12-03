@@ -2869,7 +2869,7 @@ Amount: ${money(p.amount)}`;
     const [loading, setLoading] = useState4(false);
     const [review, setReview] = useState4(null);
     const [error, setError] = useState4("");
-    const signature = (state) => JSON.stringify([state.students, state.payments, state.activities, state.workbookSummaries]);
+    const signature = (state) => JSON.stringify([state.students, state.payments, state.activities, state.workbookSummaries, state.workbookMatches]);
     const load = async () => {
       setLoading(true);
       setError("");
@@ -2887,7 +2887,8 @@ Amount: ${money(p.amount)}`;
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Workbook sync failed (${response.status}).`);
         if (!Array.isArray(result.rows) || result.year !== YEAR) throw new Error(`The workbook is for ${result.year}; the dashboard is for ${YEAR}.`);
-        setReview({ year: result.year, items: window.JCMWorkbookSync.preview(result.rows, db.students), signature: signature(db) });
+        const mappings = { ...(db.workbookMatches || {}) };
+        setReview({ year: result.year, rows: result.rows, mappings, items: window.JCMWorkbookSync.preview(result.rows, db.students, mappings), signature: signature(db) });
       } catch (failure) {
         setError(failure.message || "Workbook sync failed.");
       } finally {
@@ -2899,8 +2900,12 @@ Amount: ${money(p.amount)}`;
         setError("Dashboard records changed during review. Close this review and sync again.");
         return;
       }
+      if (review.items.some((item) => item.manual && item.reason)) {
+        setError("Resolve or clear invalid manual matches before applying.");
+        return;
+      }
       const applicable = review.items.filter((item) => item.student && (item.row.fees || item.row.french || item.row.swimming));
-      set((previous) => window.JCMWorkbookSync.apply(previous, applicable, review.year, new Date().toISOString()));
+      set((previous) => window.JCMWorkbookSync.apply({ ...previous, workbookMatches: review.mappings }, applicable, review.year, new Date().toISOString()));
       setReview(null);
       toast(`Applied workbook totals for ${applicable.length} learners.`);
     };
@@ -2912,9 +2917,9 @@ Amount: ${money(p.amount)}`;
         title: `Review workbook changes (${review.year})`, wide: true, onClose: () => { setReview(null); setError(""); },
         footer: h(React.Fragment, null,
           h("button", { className: "btn ghost", onClick: () => { setReview(null); setError(""); } }, "Cancel"),
-          h("button", { className: "btn", disabled: !items.some((item) => item.student && (item.row.fees || item.row.french || item.row.swimming)), onClick: apply }, "Apply reviewed totals"))
+          h("button", { className: "btn", disabled: items.some((item) => item.manual && item.reason) || !items.some((item) => item.student && (item.row.fees || item.row.french || item.row.swimming)), onClick: apply }, "Apply reviewed totals"))
       },
-      h("p", { className: "p-s" }, "Review each learner and the proposed totals below. Payment history is preserved. Duplicate or unmatched names and unavailable or suspicious values are skipped; previous values for skipped fields remain unchanged. If a balance formula has no saved result, supported workbook formulas are calculated and flagged for review. If no workbook balance was previously saved, the dashboard continues to show its local balance."),
+      h("p", { className: "p-s" }, "Review each learner and the proposed totals below. For an unmatched name, select a dashboard learner only after confirming their identity; similar names may belong to different people. Confirmed matches are saved when you apply. Duplicate names, conflicting matches and unavailable or suspicious values are skipped. Payment history and previous values for skipped fields are preserved. Supported uncached balance formulas are calculated and flagged for review."),
       error && h("p", { className: "err", role: "alert" }, error),
       h("div", { className: "tbl-wrap" }, h("table", { className: "tbl compact" },
         h("thead", null, h("tr", null, ["Workbook learner", "Dashboard match", "Fees balance", "French balance", "Swimming balance", "Review"].map((label) => h("th", { key: label }, label)))),
@@ -2941,7 +2946,14 @@ Amount: ${money(p.amount)}`;
           const change = (proposed, existing) => proposed && existing ? `${format(existing)} → ${format(proposed)}` : "Skipped";
           return h("tr", { key: item.row.row },
             h("td", null, `${item.row.forenames} ${item.row.surname}`, h("small", { className: "sub" }, `${item.row.grade} · row ${item.row.row}`)),
-            h("td", null, item.student ? `${item.student.name} · ${item.student.grade}` : "No match"),
+            h("td", null, item.student && !item.manual ? `${item.student.name} · ${item.student.grade}` : !item.manual && (item.reason === "Duplicate name in workbook" || item.reason === "Incomplete learner name") ? "No match" :
+              h("select", { className: "select", "aria-label": `Match ${item.row.forenames} ${item.row.surname}`, value: review.mappings[item.key] || "", onChange: (event) => {
+                const mappings = { ...review.mappings };
+                if (event.target.value) mappings[item.key] = event.target.value;
+                else delete mappings[item.key];
+                setReview({ ...review, mappings, items: window.JCMWorkbookSync.preview(review.rows, db.students, mappings) });
+              } }, h("option", { value: "" }, "No match — choose learner"), db.students.map((student) =>
+                h("option", { key: student.id, value: student.id }, `${student.name} · ${student.grade} · ${admissionNumber(student)}`)))),
             h("td", null, change(item.row.fees, feeCurrent)),
             h("td", null, change(item.row.french, activityCurrent("French"))),
             h("td", null, change(item.row.swimming, activityCurrent("Swimming"))),
@@ -3305,6 +3317,10 @@ Amount: ${money(p.amount)}`;
     const [balanceFilter, setBalanceFilter] = useState4("");
     const [paymentDraft, setPaymentDraft] = useState4({});
     const [invoiceStudents, setInvoiceStudents] = useState4(null);
+    const feeMoney = (value) => {
+      const amount = Math.round(Math.abs(value) * 100) / 100;
+      return (value < 0 ? "-$" : "$") + amount.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 });
+    };
     const currentTerm = Number(term);
     const termFee = (s) => Math.round((d.due(s) / Math.max(TERM, 1)) * 100) / 100;
     const paymentsFor = (s, selectedTerm) => db.payments.filter((p) => p.studentId === s.id && (selectedTerm === "all" || Number(p.term) === Number(selectedTerm))).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
@@ -3341,7 +3357,7 @@ Amount: ${money(p.amount)}`;
     return React.createElement(React.Fragment, null,
       React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton), isAdmin && React.createElement("button", { className: "btn ghost", disabled: !currentRows.some((s) => (s.campus || s.school) === "primary"), onClick: () => setInvoiceStudents(currentRows.filter((s) => (s.campus || s.school) === "primary")) }, "Invoices for filtered primary learners")),
       invoiceStudents && React.createElement(InvoiceDialog, { students: invoiceStudents, db, d, term, onClose: () => setInvoiceStudents(null) }),
-      React.createElement("div", { className: "kpis fees-kpis" }, [["Learners", currentRows.length, "blue"], ["Supposed to pay · current term", currentDue, "purple"], ["Total paid · current term", currentTotalPaid, "green"], ["Last term balance", lastBalance, "orange"], ["Total balance", totalBalance, "red"]].map(([label, value, tone]) => React.createElement("div", { key: label, className: "kpi static t-" + tone }, React.createElement("span", { className: "kpi-t" }, React.createElement("small", null, label), React.createElement("b", null, typeof value === "number" && label !== "Learners" ? money(value) : value))))),
+      React.createElement("div", { className: "kpis fees-kpis" }, [["Learners", currentRows.length, "blue"], ["Supposed to pay · current term", currentDue, "purple"], ["Total paid · current term", currentTotalPaid, "green"], ["Last term balance", lastBalance, "orange"], ["Total balance", totalBalance, "red"]].map(([label, value, tone]) => React.createElement("div", { key: label, className: "kpi static t-" + tone }, React.createElement("span", { className: "kpi-t" }, React.createElement("small", null, label), React.createElement("b", null, typeof value === "number" && label !== "Learners" ? feeMoney(value) : value))))),
       React.createElement("section", { className: "card" }, React.createElement("div", { className: "card-h" }, React.createElement("h2", null, "Fee filters"), React.createElement("span", { className: "muted-s" }, `${currentRows.length} active learners`)), React.createElement("div", { className: "form" },
         React.createElement(Field, { label: "Term" }, React.createElement("select", { className: "select", value: term, onChange: (e) => setTerm(e.target.value) }, [1, 2, 3].map((n) => React.createElement("option", { key: n, value: String(n) }, `Term ${n}`)))),
         React.createElement(Field, { label: "Campus" }, React.createElement("select", { className: "select", value: campusFilter, onChange: (e) => setCampusFilter(e.target.value) }, React.createElement("option", { value: "all" }, "All campuses"), CAMPUSES.map((c) => React.createElement("option", { key: c.id, value: c.id }, c.name)))),
@@ -3360,8 +3376,8 @@ Amount: ${money(p.amount)}`;
           return React.createElement("tr", { key: s.id, className: "fee-learner-row " + ((index + offset) % 2 ? "fee-band-navy" : "fee-band-grey") },
             React.createElement("td", null, offset + index + 1),
             React.createElement("td", null, React.createElement("b", null, s.name), React.createElement("small", { className: "sub" }, admissionNumber(s))),
-            React.createElement("td", null, s.grade), React.createElement("td", null, s.gender || "—"), React.createElement("td", { className: "num" }, currentTerm > 1 ? money(last) : "—"), React.createElement("td", { className: "num" }, money(d.due(s))), [1, 2, 3].map((termNumber) => React.createElement("td", { className: "num", key: termNumber }, money(paidForTerm(s, termNumber)))), React.createElement("td", { className: "num" }, money(totalPaid(s))), React.createElement("td", { className: "num" }, money(d.balance(s))),
-            React.createElement("td", { className: "fee-payments" }, rows.length ? rows.map((p) => { const pd = paymentDraft[p.id] || p; return React.createElement("div", { className: "fee-payment-row", key: p.id }, React.createElement("span", { className: "mono" }, p.id), isAdmin ? input(pd.date, (e) => changePayment(p, "date", e.target.value), "date") : React.createElement("span", null, fmtDate(p.date)), isAdmin ? input(pd.amount, (e) => changePayment(p, "amount", e.target.value), "number") : React.createElement("b", null, money(p.amount)), React.createElement("small", null, `Term ${p.term} · ${p.method || "—"}`), isAdmin && paymentDraft[p.id] ? React.createElement("button", { className: "btn sm", onClick: () => savePayment(p) }, "Save") : null); }) : React.createElement("span", { className: "muted-s" }, "No payments recorded")),
+            React.createElement("td", null, s.grade), React.createElement("td", null, s.gender || "—"), React.createElement("td", { className: "num" }, currentTerm > 1 ? feeMoney(last) : "—"), React.createElement("td", { className: "num" }, feeMoney(d.due(s))), [1, 2, 3].map((termNumber) => React.createElement("td", { className: "num", key: termNumber }, feeMoney(paidForTerm(s, termNumber)))), React.createElement("td", { className: "num" }, feeMoney(totalPaid(s))), React.createElement("td", { className: "num" }, feeMoney(d.balance(s))),
+            React.createElement("td", { className: "fee-payments" }, rows.length ? rows.map((p) => { const pd = paymentDraft[p.id] || p; return React.createElement("div", { className: "fee-payment-row", key: p.id }, React.createElement("span", { className: "mono" }, p.id), isAdmin ? input(pd.date, (e) => changePayment(p, "date", e.target.value), "date") : React.createElement("span", null, fmtDate(p.date)), isAdmin ? input(pd.amount, (e) => changePayment(p, "amount", e.target.value), "number") : React.createElement("b", null, feeMoney(p.amount)), React.createElement("small", null, `Term ${p.term} · ${p.method || "—"}`), isAdmin && paymentDraft[p.id] ? React.createElement("button", { className: "btn sm", onClick: () => savePayment(p) }, "Save") : null); }) : React.createElement("span", { className: "muted-s" }, "No payments recorded")),
             React.createElement("td", null, isAdmin && (s.campus || s.school) === "primary" ? React.createElement("button", { className: "btn sm ghost", "aria-label": `Invoice for ${s.name}`, onClick: () => setInvoiceStudents([s]) }, "Invoice") : "—"));
         }))
       )) : React.createElement(Empty, { title: "No learners match these filters" }), pager)

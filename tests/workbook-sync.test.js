@@ -129,6 +129,29 @@ test('review skips ambiguous matches and preserves local payment history', () =>
   assert.deepEqual(sync.termTotals([...payments, { studentId: 'one', year: 2026, term: 1, amount: 5 }], 'one', 2026), [15, 0, 0]);
 });
 
+test('manual matches are explicit, persistent and cannot reuse a learner', () => {
+  const rows = [
+    { forenames: 'Alex', surname: 'Smith', fees: { charge: 100, payments: [25, 0, 0], balance: 75 } },
+    { forenames: 'Jordan', surname: 'Jones', fees: { charge: 100, payments: [50, 0, 0], balance: 50 } },
+  ];
+  const students = [{ id: 'one', name: 'Alexander Smith' }, { id: 'two', name: 'Jordan Jones' }];
+  const mappings = { 'alex smith': 'one' };
+  const items = sync.preview(rows, students, mappings);
+  assert.equal(items[0].student.id, 'one');
+  assert.equal(items[0].manual, true);
+  assert.equal(items[1].student.id, 'two');
+  const updated = sync.apply({ students, payments: [], activities: [], workbookMatches: mappings }, items, 2026, 'now');
+  assert.equal(updated.workbookSummaries.one.fees.balance, 75);
+  assert.equal(sync.preview(rows, students, updated.workbookMatches)[0].student.id, 'one');
+  const conflict = sync.preview(rows, students, { 'alex smith': 'two' });
+  assert.equal(conflict[0].student, null);
+  assert.equal(conflict[1].student, null);
+  assert.match(conflict[0].reason, /multiple workbook rows/);
+  assert.match(sync.preview(rows, students, { 'alex smith': 'missing' })[0].reason, /no longer exists/);
+  const duplicates = sync.preview([rows[0], rows[0]], students, mappings);
+  assert.ok(duplicates.every((item) => item.student === null && /Duplicate/.test(item.reason)));
+});
+
 test('workbook endpoint requires administrator access and returns authorized data', async () => {
   const originalFetch = global.fetch;
   const originalCredentials = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;

@@ -11,7 +11,8 @@ test('sync button previews changes and applies only after confirmation', async (
   const end = html.indexOf('  function ActivitiesLegacy()', start);
   assert.ok(start >= 0 && end > start);
   const student = { id: 'one', name: 'Student Example', grade: 'Grade 1' };
-  let db = { students: [student], payments: [], activities: [] };
+  const secondStudent = { id: 'two', name: 'Another Person', grade: 'Grade 2' };
+  let db = { students: [student, secondStudent], payments: [], activities: [] };
   const slots = [];
   let hook = 0;
   const state = (initial) => {
@@ -20,14 +21,17 @@ test('sync button previews changes and applies only after confirmation', async (
     return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
   };
   const messages = [];
-  const rows = [{ row: 2, surname: 'Example', forenames: 'Student', grade: 'Grade 1', fees: { charge: 100, payments: [25, 30, 5], balance: 40 }, french: null, swimming: null }];
+  const rows = [
+    { row: 2, surname: 'Example', forenames: 'Student', grade: 'Grade 1', fees: { charge: 100, payments: [25, 30, 5], balance: 40 }, french: null, swimming: null },
+    { row: 3, surname: 'Person', forenames: 'Other', grade: 'Grade 2', fees: { charge: 200, payments: [50, 0, 0], balance: 150 }, french: null, swimming: null },
+  ];
   const context = {
     h: (type, props, ...children) => ({ type, props: props || {}, children }),
     React: { Fragment: 'fragment' }, useState4: state,
     useApp: () => ({ db, d: { due: () => 100, balance: () => 100, sheetPaid: () => null }, set: (fn) => { db = fn(db); }, toast: (message) => messages.push(message) }),
     window: { JCMWorkbookSync: sync, jcmSupabaseReady: Promise.resolve({ enabled: true, hydrated: true, client: { auth: { getSession: async () => ({ data: { session: { access_token: 'fake' } } }) } } }) },
     fetch: async () => ({ ok: true, json: async () => ({ year: 2026, rows }) }),
-    YEAR: 2026, Modal: 'Modal', money: (value) => `$${value}`,
+    YEAR: 2026, Modal: 'Modal', money: (value) => `$${value}`, admissionNumber: (student) => student.id,
   };
   vm.createContext(context);
   vm.runInContext(html.slice(start, end), context);
@@ -47,12 +51,23 @@ test('sync button previews changes and applies only after confirmation', async (
   assert.equal(db.workbookSummaries, undefined);
   tree = render();
   assert.ok(find(tree, (node) => node.type === 'Modal' && node.props.title.includes('Review')));
+  const match = find(tree, (node) => node.props['aria-label'] === 'Match Other Person');
+  assert.ok(match);
+  match.props.onChange({ target: { value: 'one' } });
+  tree = render();
+  assert.equal(find(tree, (node) => node.type === 'button' && node.children.includes('Apply reviewed totals')).props.disabled, true);
+  find(tree, (node) => node.props['aria-label'] === 'Match Other Person').props.onChange({ target: { value: 'two' } });
+  tree = render();
+  assert.equal(db.workbookMatches, undefined);
+  assert.equal(find(tree, (node) => node.props['aria-label'] === 'Match Other Person').props.value, 'two');
   const apply = find(tree, (node) => node.type === 'button' && node.children.includes('Apply reviewed totals'));
   assert.ok(apply && !apply.props.disabled);
   apply.props.onClick();
   assert.equal(db.workbookSummaries.one.fees.balance, 40);
+  assert.equal(db.workbookSummaries.two.fees.balance, 150);
+  assert.equal(db.workbookMatches['other person'], 'two');
   assert.equal(db.payments.length, 0);
-  assert.match(messages[0], /1 learners/);
+  assert.match(messages[0], /2 learners/);
 });
 
 test('fee totals include only payment changes since the workbook baseline', () => {
@@ -177,7 +192,7 @@ test('fee table displays charge, three term amounts, total paid and workbook bal
     React: { Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }) },
     usePaged: (list) => ({ rows: list, offset: 0, pager: null }),
     admissionNumber: (student) => student.admissionNumber || student.id,
-    useState4: (v) => [v, () => {}], useApp: () => ({ db, d: { due: () => 300, paid: { one: 60 }, balance: () => 55, sheetPaid: (_, term) => [25, 30, 5][term - 1] }, set: () => {}, campus: 'all' }),
+    useState4: (v) => [v, () => {}], useApp: () => ({ db, d: { due: () => 300.25, paid: { one: 60.3 }, balance: () => 55.75, sheetPaid: (_, term) => [25.1, 30.2, 5][term - 1] }, set: () => {}, campus: 'all' }),
     window: { __jcmSession: { role: 'Teacher' } }, YEAR: 2026, TERM: 1, CAMPUSES: [],
     PageHead: 'PageHead', WorkbookSyncButton: 'WorkbookSyncButton', CollectForm: 'CollectForm', Field: 'Field', Empty: 'Empty',
     money: (n) => `$${n}`,
@@ -195,5 +210,5 @@ test('fee table displays charge, three term amounts, total paid and workbook bal
   };
   const row = find(context.FeesPanel());
   const cells = row.children.flat();
-  assert.deepEqual(cells.slice(5, 11).map((cell) => cell.children[0]), ['$300', '$25', '$30', '$5', '$60', '$55']);
+  assert.deepEqual(cells.slice(5, 11).map((cell) => cell.children[0]), ['$300.25', '$25.10', '$30.20', '$5', '$60.30', '$55.75']);
 });

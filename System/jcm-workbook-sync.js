@@ -28,7 +28,7 @@
     return { known: false, amount: 0 };
   }
 
-  function preview(rows, students) {
+  function preview(rows, students, mappings = {}) {
     const sheetCounts = new Map();
     const studentMap = new Map();
     rows.forEach((row) => {
@@ -40,12 +40,16 @@
       if (!studentMap.has(name)) studentMap.set(name, []);
       studentMap.get(name).push(student);
     });
-    return rows.map((row) => {
+    const items = rows.map((row) => {
       const name = workbookName(row);
       const matches = studentMap.get(name) || [];
+      const manual = Object.prototype.hasOwnProperty.call(mappings, name);
+      const mapped = manual ? students.filter((student) => student.id === mappings[name]) : [];
       let reason = '';
       if (!row.forenames || !row.surname) reason = 'Incomplete learner name';
       else if (sheetCounts.get(name) !== 1) reason = 'Duplicate name in workbook';
+      else if (manual && mapped.length !== 1) reason = 'Saved match no longer exists; choose a learner again';
+      else if (manual) reason = '';
       else if (matches.length !== 1) reason = matches.length ? 'Duplicate name in dashboard' : 'Learner not found in dashboard';
       const warnings = [];
       [['Fees', row.fees], ['French', row.french], ['Swimming', row.swimming]].forEach(([label, values]) => {
@@ -57,8 +61,19 @@
           if (values.balanceCalculated) warnings.push(`${label} owing calculated from workbook formula`);
         }
       });
-      return { row, student: reason ? null : matches[0], reason, warnings };
+      return { row, student: reason ? null : manual ? mapped[0] : matches[0], reason, warnings, manual, key: name };
     });
+    const claims = new Map();
+    items.forEach((item) => {
+      if (item.student) claims.set(item.student.id, (claims.get(item.student.id) || 0) + 1);
+    });
+    items.forEach((item) => {
+      if (item.student && claims.get(item.student.id) > 1) {
+        item.student = null;
+        item.reason = 'Dashboard learner matched by multiple workbook rows; resolve the conflict';
+      }
+    });
+    return items;
   }
 
   function apply(db, items, year, syncedAt) {
