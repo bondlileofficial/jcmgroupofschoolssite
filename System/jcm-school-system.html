@@ -12,6 +12,7 @@
 <script src="jcm-workbook-sync.js"></script>
 <script src="jcm-student-tools.js"></script>
 <script src="../js/vendor/jspdf.umd.min.js"></script>
+<script src="../js/vendor/jszip.min.js"></script>
 <script src="jcm-payslip.js"></script>
 <script src="jcm-invoice.js"></script>
 <script src="jcm-session-limit.js"></script>
@@ -3219,7 +3220,6 @@ Amount: ${money(p.amount)}`;
     const [charges, setCharges] = useState4({ Tuition: "", French: "", Swimming: "" });
     const [review, setReview] = useState4(null);
     const [invoiceError, setInvoiceError] = useState4("");
-    const [invoiceTemplate, setInvoiceTemplate] = useState4(null);
     const [details, setDetails] = useState4({});
     const [busy, setBusy] = useState4(false);
     const downloadLock = React.useRef(false);
@@ -3246,10 +3246,12 @@ Amount: ${money(p.amount)}`;
       setBusy(true);
       try {
         if (window.__jcmSession?.role !== "Admin") throw new Error("Only administrators can generate invoices.");
-        if (!invoiceTemplate) throw new Error("The invoice template has not loaded. Check your connection and try again.");
+        const response = await fetch("invoice/JCM%20FEES%20INVOICE%20(1).docx");
+        if (!response.ok) throw new Error(`The Word invoice template could not be loaded (HTTP ${response.status}).`);
+        const invoiceTemplate = await response.arrayBuffer();
         let invoices = numberedReview.current;
         if (!invoices) {
-          review.forEach((invoice) => window.JCMInvoice.render(window.jspdf?.jsPDF, { ...invoice, reference: "jcm-2027/000" }, invoiceTemplate));
+          for (const invoice of review) await window.JCMInvoice.render(window.jspdf?.jsPDF, window.JSZip, { ...invoice, reference: "jcm-2027/000" }, invoiceTemplate);
           const status = await window.jcmSupabaseReady;
           if (!status?.enabled || !status.hydrated) throw new Error("A connected shared database is required to allocate invoice numbers.");
           const { data, error } = await status.client.rpc("jcm_reserve_invoice_numbers", { requested_count: review.length });
@@ -3259,11 +3261,11 @@ Amount: ${money(p.amount)}`;
           numberedReview.current = invoices;
           setReview(invoices);
         }
-        const pdfs = invoices.map((invoice) => ({ invoice, pdf: window.JCMInvoice.render(window.jspdf?.jsPDF, invoice, invoiceTemplate) }));
+        const pdfs = await Promise.all(invoices.map(async (invoice) => ({ invoice, pdf: await window.JCMInvoice.render(window.jspdf?.jsPDF, window.JSZip, invoice, invoiceTemplate) })));
         pdfs.forEach(({ pdf, invoice }) => pdf.save(window.JCMInvoice.filename(invoice)));
         setInvoiceError("");
       } catch (failure) {
-        setInvoiceError(`PDF download could not be completed: ${failure.message || failure}. Check your downloads before retrying.`);
+        setInvoiceError(`PDF invoice download could not be completed: ${failure.message || failure}. Check your downloads before retrying.`);
       } finally {
         downloadLock.current = false;
         setBusy(false);
@@ -3275,28 +3277,15 @@ Amount: ${money(p.amount)}`;
       footer: React.createElement(React.Fragment, null,
         React.createElement("span", { className: "err", role: "alert" }, invoiceError),
         React.createElement("button", { className: "btn ghost", disabled: busy, onClick: review ? () => setReview(null) : onClose }, review ? "Back" : "Cancel"),
-        React.createElement("button", { className: "btn", disabled: busy, onClick: review ? download : prepare }, busy ? "Allocating invoice numbers..." : review ? `Download ${review.length} PDF${review.length === 1 ? "" : "s"}` : "Review invoices"))
+        React.createElement("button", { className: "btn", disabled: busy, onClick: review ? download : prepare }, busy ? "Preparing invoices..." : review ? `Download ${review.length} PDF${review.length === 1 ? "" : "s"}` : "Review invoices"))
     },
-    React.createElement("img", { src: "invoice/template.jpg", alt: "", "aria-hidden": "true", style: { display: "none" }, onLoad: (event) => {
-      try {
-        const image = event.currentTarget;
-        const canvas = document.createElement("canvas");
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext("2d").drawImage(image, 0, 0);
-        setInvoiceTemplate(canvas.toDataURL("image/jpeg", 0.95));
-      } catch (failure) {
-        console.error("Could not prepare invoice template", failure);
-        setInvoiceError("The invoice template could not be prepared. Reopen this window and try again.");
-      }
-    }, onError: () => setInvoiceError("The invoice template could not be loaded. Check your connection and reopen this window.") }),
     review ? React.createElement(React.Fragment, null,
       React.createElement("p", { className: "p-s" }, "Review the totals before downloading. Balances are a snapshot. Shared invoice numbers are allocated on download. Each learner receives a separate PDF; your browser may ask permission for multiple downloads. Invoices do not update fee records."),
       review[0].mode === "new-term" && React.createElement("p", { className: "p-s" }, `New charges per learner: Tuition ${display(review[0].charges[0])}, French ${display(review[0].charges[1])}, Swimming ${display(review[0].charges[2])}.`),
       React.createElement("div", { className: "tbl-wrap" }, React.createElement("table", { className: "tbl compact" },
-        React.createElement("thead", null, React.createElement("tr", null, ["Learner", "Invoice number", "Registration", "Tuition balance", "French balance", "Swimming balance", "Total", "Missing balances treated as zero"].map((label) => React.createElement("th", { key: label }, label)))),
+        React.createElement("thead", null, React.createElement("tr", null, ["Learner", "Invoice number", "Tuition balance", "French balance", "Swimming balance", "Total", "Missing balances treated as zero"].map((label) => React.createElement("th", { key: label }, label)))),
         React.createElement("tbody", null, review.map((invoice) => React.createElement("tr", { key: invoice.studentId },
-          React.createElement("td", null, invoice.name), React.createElement("td", null, invoice.reference || "Assigned on download"), React.createElement("td", null, invoice.registration ? `${invoice.registrationPeriod}: ${display(invoice.registration)}` : "N/A"), invoice.balances.map((balance, index) => React.createElement("td", { key: index }, balance.cents ? `${display(balance.cents)} (${invoice.periods[index]})` : display(balance.cents))),
+          React.createElement("td", null, invoice.name), React.createElement("td", null, invoice.reference || "Assigned on download"), invoice.balances.map((balance, index) => React.createElement("td", { key: index }, balance.cents ? `${display(balance.cents)} (${invoice.periods[index]})` : display(balance.cents))),
           React.createElement("td", null, display(invoice.total)), React.createElement("td", null, invoice.balances.map((balance, index) => !balance.known ? ["Tuition", "French", "Swimming"][index] : null).filter(Boolean).join(", ") || "None"))))))
     ) : React.createElement(React.Fragment, null,
       React.createElement("p", { className: "p-s" }, `${students.length} active primary learner${students.length === 1 ? "" : "s"} selected. Existing balances use the current dashboard year (${YEAR}); negative amounts are credits. Missing activity balances are treated as zero and identified on the invoice.`),
@@ -3308,16 +3297,12 @@ Amount: ${money(p.amount)}`;
         mode === "new-term" && ["Tuition", "French", "Swimming"].map((name) => React.createElement(Field, { key: name, label: `${name} new-term charge per learner (USD)` }, React.createElement("input", { id: `invoice-charge-${name.toLowerCase()}`, className: "input", type: "number", min: 0, step: "0.01", value: charges[name], onChange: (event) => setCharges({ ...charges, [name]: event.target.value }) })))
       ),
       mode === "new-term" && React.createElement("p", { className: "p-s" }, "The same charges apply to every selected learner. Enter 0 for a charge that does not apply; existing balances are added separately."),
-      React.createElement("p", { className: "p-s" }, "Select newly registered learners and enter their registration term. For each non-zero balance, enter all applicable terms and years; the system does not know how balances are split between terms."),
+      React.createElement("p", { className: "p-s" }, "For each non-zero balance, enter all applicable terms and years; the system does not know how balances are split between terms."),
       students.map((student) => {
         const entry = details[student.id] || {};
         const balances = [d.balance(student), ...["French", "Swimming"].map((type) => window.JCMWorkbookSync.activityBalance(db, student.id, type, YEAR).amount)];
         return React.createElement("div", { className: "card", key: student.id },
           React.createElement("strong", null, student.name),
-          React.createElement("label", null, React.createElement("input", { id: `invoice-registration-${student.id}`, type: "checkbox", checked: !!entry.registration, onChange: (event) => updateDetails(student.id, { registration: event.target.checked, registrationTerm: entry.registrationTerm || selectedTerm, registrationYear: entry.registrationYear || year }) }), " Newly registered ($20.00)"),
-          entry.registration && React.createElement("div", { className: "form" },
-            React.createElement(Field, { label: "Registration term" }, React.createElement("select", { className: "select", value: entry.registrationTerm, onChange: (event) => updateDetails(student.id, { registrationTerm: event.target.value }) }, [1, 2, 3].map((number) => React.createElement("option", { key: number, value: String(number) }, `Term ${number}`)))),
-            React.createElement(Field, { label: "Registration year" }, React.createElement("input", { className: "input", type: "number", min: 1900, max: 9999, value: entry.registrationYear, onChange: (event) => updateDetails(student.id, { registrationYear: event.target.value }) }))),
           React.createElement("div", { className: "form" }, ["Tuition", "French", "Swimming"].map((category, index) => balances[index] ? React.createElement(Field, { key: category, label: `${category === "Tuition" ? "Fees" : category} balance ${display(Math.round(balances[index] * 100))}: terms and years` },
             React.createElement("input", { id: `invoice-period-${student.id}-${category.toLowerCase()}`, className: "input", placeholder: "e.g. T1 2026, T2 2026", value: entry.periods?.[category] || "", onChange: (event) => updateDetails(student.id, { periods: { ...entry.periods, [category]: event.target.value } }) })) : null)));
       })
