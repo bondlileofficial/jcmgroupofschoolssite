@@ -29,9 +29,10 @@ function harness(page) {
     { studentId: student.id, type: 'Swimming', fee: 50, amount: 10, date: '2026-03-01' }
   ]) };
   const createElement = (type, props, ...children) => ({ type, props: props || {}, children });
+  let campus = 'all';
   const context = {
     React: { Fragment: 'fragment', createElement }, h: createElement, useState: state, useState4: state, useEffect: effect,
-    useApp: () => ({ db, d: { students, due: () => 100, balance: (s) => Number(s.id.slice(1)) % 2 ? 50 : 0, sheetPaid: () => null, paid: {} }, set() {}, toast() {}, campus: 'all' }),
+    useApp: () => ({ db, d: { students, due: () => 100, balance: (s) => Number(s.id.slice(1)) % 2 ? 50 : 0, sheetPaid: () => null, paid: {} }, set() {}, toast() {}, campus }),
     window: { __jcmSession: { role: 'Admin' }, JCMWorkbookSync: sync },
     YEAR: 2026, TERM: 1, TODAY: '2026-03-01', CAMPUSES: [],
     admissionNumber: (student) => student.id, money: (n) => `$${n}`, campusName: () => 'Primary', fmtDate: (date) => date,
@@ -46,7 +47,7 @@ function harness(page) {
   const find = (tree, predicate) => all(tree).find(predicate);
   const pager = (tree) => find(tree, (n) => n.type === 'Pager');
   const change = (id, value) => find(render(), (n) => n.props.id === id).props.onChange({ target: { value } });
-  return { render, find, all, pager, change, context };
+  return { render, find, all, pager, change, context, setCampus: (value) => { campus = value; } };
 }
 
 test('fees show 12 learners per page while totals and invoice scope include all matching learners', () => {
@@ -79,7 +80,6 @@ test('fees show 12 learners per page while totals and invoice scope include all 
   assert.equal(app.pager(tree).props.page, 0);
   assert.equal(app.pager(tree).props.total, 13);
   assert.equal(rows()[0].children[0].children[0], 1);
-  app.change('fees-phone', '078');
   app.change('fees-gender', 'female');
   app.change('fees-balance', 'owing');
   tree = app.render(); tree = app.render();
@@ -87,6 +87,29 @@ test('fees show 12 learners per page while totals and invoice scope include all 
   app.change('fees-balance', 'clear');
   tree = app.render(); tree = app.render();
   assert.equal(app.pager(tree).props.total, 0);
+});
+
+test('fees omit phone and campus filters and follow the main campus selection', () => {
+  const app = harness('fees');
+  app.context.useApp().db.students[0].campus = 'academy';
+  let tree = app.render();
+  assert.equal(app.find(tree, (n) => n.type === 'Field' && n.props.label === 'Phone number'), undefined);
+  assert.equal(app.find(tree, (n) => n.type === 'Field' && n.props.label === 'Campus'), undefined);
+  for (const label of ['Term', 'Learner name or ID', 'Grade', 'Parent / guardian', 'Gender', 'Balance']) {
+    assert.ok(app.find(tree, (n) => n.type === 'Field' && n.props.label === label), label);
+  }
+  app.setCampus('academy');
+  tree = app.render(); tree = app.render();
+  assert.equal(app.pager(tree).props.total, 1);
+  assert.equal(app.find(tree, (n) => n.type === 'tr' && n.props.key === 'S1').children[0].children[0], 1);
+  assert.equal(app.find(tree, (n) => n.children.includes('Invoices for filtered primary learners')).props.disabled, true);
+  app.setCampus('primary');
+  tree = app.render(); tree = app.render();
+  assert.equal(app.pager(tree).props.total, 24);
+  assert.equal(app.find(tree, (n) => n.type === 'tr' && n.props.key === 'S1'), undefined);
+  app.find(tree, (n) => n.children.includes('Invoices for filtered primary learners')).props.onClick();
+  tree = app.render();
+  assert.equal(app.find(tree, (n) => n.type === app.context.InvoiceDialog).props.students.length, 24);
 });
 
 test('fees retain payment editing and invoices without learner detail editing', () => {

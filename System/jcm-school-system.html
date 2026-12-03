@@ -3308,11 +3308,9 @@ Amount: ${money(p.amount)}`;
     const { db, d, set, campus } = useApp();
     const isAdmin = window.__jcmSession?.role === "Admin";
     const [term, setTerm] = useState4(String(TERM));
-    const [campusFilter, setCampusFilter] = useState4(campus === "all" ? "all" : campus);
     const [nameFilter, setNameFilter] = useState4("");
     const [gradeFilter, setGradeFilter] = useState4("all");
     const [parentFilter, setParentFilter] = useState4("");
-    const [phoneFilter, setPhoneFilter] = useState4("");
     const [genderFilter, setGenderFilter] = useState4("");
     const [balanceFilter, setBalanceFilter] = useState4("");
     const [paymentDraft, setPaymentDraft] = useState4({});
@@ -3326,17 +3324,16 @@ Amount: ${money(p.amount)}`;
     const paymentsFor = (s, selectedTerm) => db.payments.filter((p) => p.studentId === s.id && (selectedTerm === "all" || Number(p.term) === Number(selectedTerm))).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
     const sum = (rows) => rows.reduce((total, p) => total + Number(p.amount || 0), 0);
     const allRows = db.students.filter((s) => {
-      const matchesCampus = campusFilter === "all" || (s.campus || s.school) === campusFilter;
+      const matchesCampus = campus === "all" || (s.campus || s.school) === campus;
       const matchesName = !nameFilter || `${s.name} ${admissionNumber(s)} ${s.id}`.toLowerCase().includes(nameFilter.toLowerCase());
       const matchesGrade = gradeFilter === "all" || s.grade === gradeFilter;
       const matchesParent = (s.guardian || "").toLowerCase().includes(parentFilter.trim().toLowerCase());
-      const matchesPhone = String(s.phone || "").toLowerCase().includes(phoneFilter.trim().toLowerCase());
       const matchesGender = !genderFilter || (s.gender || "").toLowerCase() === genderFilter;
       const matchesBalance = !balanceFilter || (balanceFilter === "owing" ? d.balance(s) > 0 : d.balance(s) <= 0);
-      return matchesCampus && matchesName && matchesGrade && matchesParent && matchesPhone && matchesGender && matchesBalance;
+      return matchesCampus && matchesName && matchesGrade && matchesParent && matchesGender && matchesBalance;
     });
     const currentRows = allRows.filter((s) => s.status === "Active");
-    const { rows: pageRows, offset, pager } = usePaged(currentRows, 12, JSON.stringify([term, campusFilter, nameFilter, gradeFilter, parentFilter, phoneFilter, genderFilter, balanceFilter, campus]));
+    const { rows: pageRows, offset, pager } = usePaged(currentRows, 12, JSON.stringify([term, nameFilter, gradeFilter, parentFilter, genderFilter, balanceFilter, campus]));
     const paidForTerm = (s, selectedTerm) => d.sheetPaid(s, selectedTerm) ?? sum(paymentsFor(s, selectedTerm).filter((p) => Number(p.year) === YEAR));
     const currentPaid = (s) => paidForTerm(s, currentTerm);
     const lastPaid = (s) => currentTerm > 1 ? paidForTerm(s, currentTerm - 1) : 0;
@@ -3355,16 +3352,14 @@ Amount: ${money(p.amount)}`;
     };
     const input = (value, onChange, type = "text") => React.createElement("input", { className: "input sm", type, value: value ?? "", onChange });
     return React.createElement(React.Fragment, null,
-      React.createElement(PageHead, { title: "School Fees", sub: `${campusFilter === "all" ? "All campuses" : campusName(campusFilter)} · learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton), isAdmin && React.createElement("button", { className: "btn ghost", disabled: !currentRows.some((s) => (s.campus || s.school) === "primary"), onClick: () => setInvoiceStudents(currentRows.filter((s) => (s.campus || s.school) === "primary")) }, "Invoices for filtered primary learners")),
+      React.createElement(PageHead, { title: "School Fees", sub: `${campus === "all" ? "All campuses" : campusName(campus)} · learner balances and payment history` }, isAdmin && React.createElement(WorkbookSyncButton), isAdmin && React.createElement("button", { className: "btn ghost", disabled: !currentRows.some((s) => (s.campus || s.school) === "primary"), onClick: () => setInvoiceStudents(currentRows.filter((s) => (s.campus || s.school) === "primary")) }, "Invoices for filtered primary learners")),
       invoiceStudents && React.createElement(InvoiceDialog, { students: invoiceStudents, db, d, term, onClose: () => setInvoiceStudents(null) }),
       React.createElement("div", { className: "kpis fees-kpis" }, [["Learners", currentRows.length, "blue"], ["Supposed to pay · current term", currentDue, "purple"], ["Total paid · current term", currentTotalPaid, "green"], ["Last term balance", lastBalance, "orange"], ["Total balance", totalBalance, "red"]].map(([label, value, tone]) => React.createElement("div", { key: label, className: "kpi static t-" + tone }, React.createElement("span", { className: "kpi-t" }, React.createElement("small", null, label), React.createElement("b", null, typeof value === "number" && label !== "Learners" ? feeMoney(value) : value))))),
       React.createElement("section", { className: "card" }, React.createElement("div", { className: "card-h" }, React.createElement("h2", null, "Fee filters"), React.createElement("span", { className: "muted-s" }, `${currentRows.length} active learners`)), React.createElement("div", { className: "form" },
         React.createElement(Field, { label: "Term" }, React.createElement("select", { className: "select", value: term, onChange: (e) => setTerm(e.target.value) }, [1, 2, 3].map((n) => React.createElement("option", { key: n, value: String(n) }, `Term ${n}`)))),
-        React.createElement(Field, { label: "Campus" }, React.createElement("select", { className: "select", value: campusFilter, onChange: (e) => setCampusFilter(e.target.value) }, React.createElement("option", { value: "all" }, "All campuses"), CAMPUSES.map((c) => React.createElement("option", { key: c.id, value: c.id }, c.name)))),
         React.createElement(Field, { label: "Learner name or ID" }, React.createElement("input", { className: "input", value: nameFilter, placeholder: "Search learner", onChange: (e) => setNameFilter(e.target.value) })),
         React.createElement(Field, { label: "Grade" }, React.createElement("select", { className: "select", value: gradeFilter, onChange: (e) => setGradeFilter(e.target.value) }, React.createElement("option", { value: "all" }, "All grades"), grades.map((g) => React.createElement("option", { key: g, value: g }, g)))),
         React.createElement(Field, { label: "Parent / guardian" }, React.createElement("input", { id: "fees-parent", className: "input", value: parentFilter, onChange: (e) => setParentFilter(e.target.value) })),
-        React.createElement(Field, { label: "Phone number" }, React.createElement("input", { id: "fees-phone", className: "input", type: "tel", value: phoneFilter, onChange: (e) => setPhoneFilter(e.target.value) })),
         React.createElement(Field, { label: "Gender" }, React.createElement("select", { id: "fees-gender", className: "select", value: genderFilter, onChange: (e) => setGenderFilter(e.target.value) }, React.createElement("option", { value: "" }, "All genders"), React.createElement("option", { value: "female" }, "Female"), React.createElement("option", { value: "male" }, "Male"))),
         React.createElement(Field, { label: "Balance" }, React.createElement("select", { id: "fees-balance", className: "select", value: balanceFilter, onChange: (e) => setBalanceFilter(e.target.value) }, React.createElement("option", { value: "" }, "All balances"), React.createElement("option", { value: "owing" }, "Owing"), React.createElement("option", { value: "clear" }, "Not owing")))
       )),
