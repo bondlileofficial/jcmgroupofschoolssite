@@ -2602,12 +2602,13 @@ Amount: ${money(p.amount)}`;
   var sortByName3 = (a, b) => a.name.localeCompare(b.name);
   function StaffForm({ staff, onClose }) {
     const { db, set, toast, campus } = useApp();
-    const [f, setF] = useState4(staff || { name: "", gender: "Female", role: "", dept: "Teaching", campus: campus === "all" ? "primary" : campus, phone: "", email: "", salary: "", joined: TODAY, status: "Active" });
+    const [f, setF] = useState4(staff || { name: "", gender: "Female", role: "", dept: "Teaching", campus: campus === "all" ? "primary" : campus, grade: "", phone: "", email: "", salary: "", joined: TODAY, status: "Active" });
     const [err, setErr] = useState4("");
     const [del, setDel] = useState4(false);
-    const up = (k) => (e) => setF({ ...f, [k]: e.target.value });
+    const up = (k) => (e) => setF(k === "campus" ? { ...f, campus: e.target.value, grade: "" } : { ...f, [k]: e.target.value });
     const save = () => {
       if (!f.name.trim() || !f.role.trim()) return setErr("Enter a name and a job title.");
+      if (f.dept === "Teaching" && !f.grade) return setErr("Assign a grade or class to teaching staff.");
       if (!(Number(f.salary) > 0)) return setErr("Enter a monthly salary above zero.");
       const clean = { ...f, name: f.name.trim(), role: f.role.trim(), salary: Number(f.salary) };
       if (staff) {
@@ -2632,6 +2633,7 @@ Amount: ${money(p.amount)}`;
         footer: /* @__PURE__ */ React.createElement(React.Fragment, null, staff && (!del ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost danger left", onClick: () => setDel(true) }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 15 }), "Delete") : /* @__PURE__ */ React.createElement("button", { className: "btn danger left", onClick: remove }, "Confirm delete")), /* @__PURE__ */ React.createElement("span", { className: "err" }, err), /* @__PURE__ */ React.createElement("button", { className: "btn ghost", onClick: onClose }, "Cancel"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: save }, staff ? "Save changes" : "Add staff"))
       },
       /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "Full name", span: true }, /* @__PURE__ */ React.createElement("input", { id: "st-name", className: "input", value: f.name, onChange: up("name"), autoFocus: true })), /* @__PURE__ */ React.createElement(Field, { label: "Job title" }, /* @__PURE__ */ React.createElement("input", { id: "st-role", className: "input", value: f.role, onChange: up("role"), placeholder: "e.g. Class Teacher" })), /* @__PURE__ */ React.createElement(Field, { label: "Department" }, /* @__PURE__ */ React.createElement("select", { id: "st-dept", className: "select", value: f.dept, onChange: up("dept") }, DEPTS.map((x) => /* @__PURE__ */ React.createElement("option", { key: x }, x)))), /* @__PURE__ */ React.createElement(Field, { label: "Campus" }, /* @__PURE__ */ React.createElement("select", { id: "st-campus", className: "select", value: f.campus, onChange: up("campus") }, CAMPUSES.map((c) => /* @__PURE__ */ React.createElement("option", { key: c.id, value: c.id }, c.name)))), /* @__PURE__ */ React.createElement(Field, { label: "Gender" }, /* @__PURE__ */ React.createElement("select", { id: "st-gender", className: "select", value: f.gender, onChange: up("gender") }, /* @__PURE__ */ React.createElement("option", null, "Female"), /* @__PURE__ */ React.createElement("option", null, "Male"))), /* @__PURE__ */ React.createElement(Field, { label: "Phone" }, /* @__PURE__ */ React.createElement("input", { id: "st-phone", className: "input", value: f.phone, onChange: up("phone") })), /* @__PURE__ */ React.createElement(Field, { label: "Email" }, /* @__PURE__ */ React.createElement("input", { id: "st-email", type: "email", className: "input", value: f.email, onChange: up("email") })), /* @__PURE__ */ React.createElement(Field, { label: "Monthly salary (USD)" }, /* @__PURE__ */ React.createElement("input", { id: "st-salary", type: "number", min: "0", className: "input", value: f.salary, onChange: up("salary") })), /* @__PURE__ */ React.createElement(Field, { label: "Date joined" }, /* @__PURE__ */ React.createElement("input", { id: "st-joined", type: "date", className: "input", value: f.joined, max: TODAY, onChange: up("joined") })), /* @__PURE__ */ React.createElement(Field, { label: "Status" }, /* @__PURE__ */ React.createElement("select", { id: "st-status", className: "select", value: f.status, onChange: up("status") }, /* @__PURE__ */ React.createElement("option", null, "Active"), /* @__PURE__ */ React.createElement("option", null, "Inactive"))))
+      , /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "Assigned grade / class" }, /* @__PURE__ */ React.createElement("select", { id: "st-grade", className: "select", value: f.grade || "", onChange: up("grade") }, /* @__PURE__ */ React.createElement("option", { value: "" }, "Not assigned"), gradesFor(f.campus).map((grade) => /* @__PURE__ */ React.createElement("option", { key: grade, value: grade }, grade)))))
     );
   }
   function LeaveForm({ onClose }) {
@@ -3721,7 +3723,33 @@ Amount: ${money(p.amount)}`;
     if (a.role === "Admin" && !document.getElementById("jcm-access")) { const b = document.createElement("button"); b.id = "jcm-access"; b.className = "ib"; b.textContent = "Access requests"; b.onclick = showAccessPanel; document.querySelector(".top")?.appendChild(b); }
     if (a.role === "Director" && !window.__jcmReadonlyObserver) { window.__jcmReadonlyObserver = new MutationObserver(() => decorate()); window.__jcmReadonlyObserver.observe(document.querySelector("main") || document.body, { childList: true, subtree: true }); }
   };
-  const apply = (account, username) => { window.__jcmSession = { ...account, username }; window.dispatchEvent(new Event("jcm-session-change")); sessionStorage.setItem("jcm-session", JSON.stringify(window.__jcmSession)); modal.hidden = true; const select = document.getElementById("campus-filter"); if (select) { select.value = account.campus; select.dispatchEvent(new Event("change", { bubbles: true })); } setTimeout(decorate, 50); setTimeout(decorate, 400); window.jcmProfilePicture?.load(); };
+  const apply = async (account, username) => {
+    if (account.role === "Teacher") {
+      let sharedState;
+      try {
+        const status = await window.jcmSupabaseReady;
+        sharedState = status?.enabled
+          ? await status.loadState()
+          : JSON.parse(localStorage.getItem("jcm-erp-primary-v7") || "null");
+      } catch (_) {
+        sharedState = null;
+      }
+      if (!hasEligibleTeacherRecord(sharedState?.staff, account)) {
+        await window.jcmLogout({ message: "Teacher access requires an active staff record with the assigned class and school." });
+        return false;
+      }
+    }
+    window.__jcmSession = { ...account, username };
+    window.dispatchEvent(new Event("jcm-session-change"));
+    sessionStorage.setItem("jcm-session", JSON.stringify(window.__jcmSession));
+    modal.hidden = true;
+    const select = document.getElementById("campus-filter");
+    if (select) { select.value = account.campus; select.dispatchEvent(new Event("change", { bubbles: true })); }
+    setTimeout(decorate, 50);
+    setTimeout(decorate, 400);
+    window.jcmProfilePicture?.load();
+    return true;
+  };
   const LOCAL_DEMO_ALLOWED = location.protocol === "file:" || ["localhost", "127.0.0.1"].includes(location.hostname);
   const saved = sessionStorage.getItem("jcm-session");
   const restoreRevision = authRevision;
@@ -3764,6 +3792,12 @@ Amount: ${money(p.amount)}`;
     window.jcmLogout({ message: "Could not restore your session. Sign in again." });
   });
   const normalizeUsername = (value) => value.trim().toLowerCase();
+  const normalizePersonName = (value) => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  const hasEligibleTeacherRecord = (staff, account) => Array.isArray(staff) && staff.some((member) =>
+    member.status === "Active" && member.dept === "Teaching" &&
+    normalizePersonName(member.name) === normalizePersonName(account.name) &&
+    member.grade === account.className && member.campus === account.campus
+  );
   window.jcmSupabaseReady?.then((status) => {
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -3878,10 +3912,11 @@ Amount: ${money(p.amount)}`;
         signupError.textContent = status?.reason || "Supabase configuration is unavailable. Check the Netlify function and environment variables.";
         return;
       }
+      const role = p.querySelector("#su-role").value;
       const { data, error: createError } = await status.signUp(email, password, {
         username,
         name,
-        role: p.querySelector("#su-role").value,
+        role,
         campus,
         className
       });

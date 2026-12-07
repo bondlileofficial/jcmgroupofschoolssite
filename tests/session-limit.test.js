@@ -89,7 +89,7 @@ function dashboard(options = {}) {
     addEventListener: (name, fn) => { listeners[name] = fn; }
   };
   const payload = Buffer.from(JSON.stringify({ session_id: 'session-1' })).toString('base64url');
-  const user = { id: 'user-1', email: 'user@example.test', user_metadata: {}, app_metadata: {} };
+  const user = { id: 'user-1', email: 'user@example.test', user_metadata: options.userMetadata || {}, app_metadata: {} };
   const session = { user, access_token: `header.${payload}.signature` };
   let activeSession = options.session || null, signouts = 0, flushes = 0, googleCallback;
   const status = {
@@ -102,6 +102,7 @@ function dashboard(options = {}) {
     signIn: async () => { activeSession = session; return { data: { user, session } }; },
     signOut: async () => { signouts++; activeSession = null; return { error: options.signOutError || null }; },
     flushQueuedState: async () => { flushes++; },
+    loadState: async () => options.sharedState || null,
     loadAccounts: async () => null, loadRequests: async () => null
   };
   const window = {
@@ -122,6 +123,29 @@ function dashboard(options = {}) {
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('teacher authentication requires an active staff record matching name, class and school', async () => {
+  const userMetadata = { name: 'Jordan Teacher', role: 'Teacher', campus: 'primary', className: 'Grade 2' };
+  const staffMember = { name: 'Jordan Teacher', dept: 'Teaching', status: 'Active', campus: 'primary', grade: 'Grade 1' };
+  const rejected = dashboard({ userMetadata, sharedState: { staff: [staffMember] } });
+  await settle();
+  rejected.elements['jcm-user'].value = 'user@example.test';
+  rejected.elements['jcm-pass'].value = 'password';
+  await rejected.elements['jcm-login-form'].submit({ preventDefault() {} });
+  await settle();
+  assert.equal(rejected.elements['jcm-login'].hidden, false);
+  assert.match(rejected.elements['jcm-login-error'].textContent, /Teacher access requires/);
+  assert.equal(rejected.window.__jcmSession, null);
+
+  const accepted = dashboard({ userMetadata, sharedState: { staff: [{ ...staffMember, grade: 'Grade 2' }] } });
+  await settle();
+  accepted.elements['jcm-user'].value = 'user@example.test';
+  accepted.elements['jcm-pass'].value = 'password';
+  await accepted.elements['jcm-login-form'].submit({ preventDefault() {} });
+  await settle();
+  assert.equal(accepted.elements['jcm-login'].hidden, true);
+  assert.equal(accepted.window.__jcmSession.role, 'Teacher');
+});
 
 test('password sign-in, reload, timeout and manual sign-out clear credentials', async () => {
   const app = dashboard();

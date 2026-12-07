@@ -44,3 +44,45 @@ create policy "jcm signup requests write" on public.jcm_signup_requests for all 
 grant select, insert, update on public.jcm_portal_state to authenticated;
 grant select, insert, update on public.jcm_portal_accounts to authenticated;
 grant select, insert, update on public.jcm_signup_requests to authenticated;
+
+create or replace function public.jcm_validate_teacher_signup()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.raw_user_meta_data ->> 'role' is distinct from 'Teacher' then
+    return new;
+  end if;
+
+  if not exists (
+    select 1
+    from public.jcm_portal_state as portal,
+      lateral jsonb_array_elements(
+        case
+          when jsonb_typeof(portal.state -> 'staff') = 'array' then portal.state -> 'staff'
+          else '[]'::jsonb
+        end
+      ) as staff_member(value)
+    where portal.id = 'primary'
+      and staff_member.value ->> 'status' = 'Active'
+      and staff_member.value ->> 'dept' = 'Teaching'
+      and lower(regexp_replace(btrim(staff_member.value ->> 'name'), '[[:space:]]+', ' ', 'g'))
+        = lower(regexp_replace(btrim(new.raw_user_meta_data ->> 'name'), '[[:space:]]+', ' ', 'g'))
+      and staff_member.value ->> 'grade' = new.raw_user_meta_data ->> 'className'
+      and staff_member.value ->> 'campus' = new.raw_user_meta_data ->> 'campus'
+  ) then
+    raise exception 'Teacher name, assigned class, and school must match an active teaching staff record.';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists jcm_validate_teacher_signup on auth.users;
+create trigger jcm_validate_teacher_signup
+  before insert on auth.users
+  for each row execute function public.jcm_validate_teacher_signup();
+
+revoke all on function public.jcm_validate_teacher_signup() from public, anon, authenticated;
