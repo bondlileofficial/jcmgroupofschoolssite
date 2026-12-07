@@ -140,6 +140,12 @@ test('the dashboard has no separate top-bar SMS shortcut', () => {
   assert.ok(html.includes('communication: Communication'));
 });
 
+test('the dashboard shows inactive learners for the selected campus and opens student records', () => {
+  assert.ok(html.includes('const inactiveLearners = d.students.filter((s) => s.status === "Inactive").length;'));
+  assert.ok(html.includes('label: "Inactive Learners", value: inactiveLearners.toLocaleString()'));
+  assert.ok(html.includes('route === "inactiveStudents" ? "students" : route'));
+});
+
 test('activities default to French, number filtered learners and retain both-category paging', () => {
   const app = harness('activities');
   let tree = app.render();

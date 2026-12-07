@@ -1589,8 +1589,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     const collected = d.monthly(d.payments, year);
     const total = collected.reduce((a, b) => a + b, 0);
     const pendingApps = d.apps.filter((a) => a.status === "Pending" || a.status === "Interview").length;
+    const inactiveLearners = d.students.filter((s) => s.status === "Inactive").length;
     const kpis = [
       { k: "students", icon: "students", tone: "blue", label: "Total Students", value: d.active.length.toLocaleString(), sub: d.campus === "all" ? "Across 3 campuses" : campusName(d.campus) },
+      { k: "inactiveStudents", icon: "students", tone: "purple", label: "Inactive Learners", value: inactiveLearners.toLocaleString(), sub: d.campus === "all" ? "Across 3 campuses" : campusName(d.campus) },
       { k: "admissions", icon: "admissions", tone: "green", label: "Admissions", value: d.apps.length.toLocaleString(), sub: `${pendingApps} awaiting a decision` },
       { k: "attendance", icon: "attendance", tone: "purple", label: "Attendance", value: st.total ? pct + "%" : "—", sub: d.latest ? "Marked " + fmtShort(d.latest) : "No register yet" },
       { k: "fees", icon: "fees", tone: "orange", label: "Pending Fees", value: d.owing.length.toLocaleString(), sub: `${money(d.owing.reduce((a, s) => a + d.balance(s), 0))} outstanding` }
